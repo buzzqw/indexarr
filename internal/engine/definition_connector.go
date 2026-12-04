@@ -1626,6 +1626,16 @@ func (c *DefinitionConnector) sessionLost(response *Response) bool {
 }
 
 func (c *DefinitionConnector) loginLocked(ctx context.Context) error {
+	return c.loginAttempt(ctx, false)
+}
+
+// loginAttempt runs the auth steps. retried is false on the first pass: when
+// the site rejects the form because its token no longer matches the session
+// (phpBB's "the submitted form was invalid" is the common one), a fresh
+// FlareSolverr browser often fixes it, so the steps run once more before the
+// whole login is reported as failed. The credentials themselves are not
+// checked by that answer, so calling them wrong would be misleading.
+func (c *DefinitionConnector) loginAttempt(ctx context.Context, retried bool) error {
 	auth := c.def.Auth
 	if auth == nil || len(auth.Steps) == 0 {
 		return c.loginError("no auth steps defined")
@@ -1723,7 +1733,19 @@ func (c *DefinitionConnector) loginLocked(ctx context.Context) error {
 			return c.loginError(err.Error())
 		}
 		if matched {
-			return c.loginError(c.conditionMessage(condition, last))
+			message := c.conditionMessage(condition, last)
+			if !retried && c.flare != nil && formTokenRejected(message) {
+				// The browser's token belongs to a session the site already
+				// dropped (or never kept). Throwing the browser away and
+				// running the steps again is cheaper than failing the whole
+				// run and safer than asking the operator for a new cookie.
+				if err := c.CloseSession(ctx); err != nil {
+					return c.loginError(err.Error())
+				}
+				c.session.invalidate()
+				return c.loginAttempt(ctx, true)
+			}
+			return c.loginError(message)
 		}
 	}
 
@@ -1741,6 +1763,26 @@ func (c *DefinitionConnector) loginLocked(ctx context.Context) error {
 
 	c.session.markLoggedIn(c.now())
 	return nil
+}
+
+// formTokenRejected reports a login failure that says the form's one-shot
+// token no longer matches the session, not that the credentials are wrong. A
+// new browser session gives the login a token the site accepts.
+func formTokenRejected(message string) bool {
+	text := strings.ToLower(strings.TrimSpace(message))
+	if text == "" {
+		return false
+	}
+	if strings.Contains(text, "csrf") {
+		return true
+	}
+	if strings.Contains(text, "token") &&
+		(strings.Contains(text, "expired") || strings.Contains(text, "invalid") || strings.Contains(text, "scadut")) {
+		return true
+	}
+	return strings.Contains(text, "form") &&
+		(strings.Contains(text, "invalid") || strings.Contains(text, "non è valido") ||
+			strings.Contains(text, "non valido") || strings.Contains(text, "scadut") || strings.Contains(text, "expired"))
 }
 
 func conditionMatches(condition definition.Condition, response *Response) (bool, error) {

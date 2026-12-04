@@ -43,6 +43,8 @@ auth:
         sid: "{{ sid }}"
         login: Login
   success: { selector: "a.logout" }
+  failure:
+    - { selector: "div.error", message: text }
   refresh_after: 6h
 search:
   request:
@@ -70,8 +72,11 @@ type fakeFlareSolverr struct {
 	lastPost url.Values
 	pages    map[string]string
 	postPage string
-	dead     map[string]bool
-	server   *httptest.Server
+	// postSequence answers the next POSTs in order before postPage, so one
+	// test can make the first login fail and the retry succeed.
+	postSequence []string
+	dead         map[string]bool
+	server       *httptest.Server
 }
 
 func newFakeFlareSolverr(t *testing.T) *fakeFlareSolverr {
@@ -127,6 +132,10 @@ func newFakeFlareSolverr(t *testing.T) *fakeFlareSolverr {
 			body := ""
 			if payload.Cmd == "request.post" {
 				body = fake.postPage
+				if len(fake.postSequence) > 0 {
+					body = fake.postSequence[0]
+					fake.postSequence = fake.postSequence[1:]
+				}
 			}
 			if body == "" {
 				body = fake.pages[payload.URL]
