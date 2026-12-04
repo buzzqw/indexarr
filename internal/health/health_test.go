@@ -499,3 +499,19 @@ func TestHealthCheckCanceledIsNotAWarning(t *testing.T) {
 		t.Error("a real health failure is treated as a cancellation")
 	}
 }
+
+// A source that is only cooling down (the breaker refused the request before
+// contacting the site) or that spent the operator's daily budget is paused,
+// not failed: the history already says so, and warning at every periodic
+// check made the log repeat the same breaker state.
+func TestHealthCheckPauseIsNotAWarning(t *testing.T) {
+	if !healthCheckPaused(fmt.Errorf("indexer bt4g: health: %w", engine.ErrBreakerOpen)) {
+		t.Error("a wrapped open breaker is not recognised as a pause")
+	}
+	if !healthCheckPaused(fmt.Errorf("indexer tg: %w", indexer.ErrQueryLimit)) {
+		t.Error("a wrapped query limit is not recognised as a pause")
+	}
+	if healthCheckPaused(errors.New("health query returned 0 items")) {
+		t.Error("a real health failure is treated as a pause")
+	}
+}

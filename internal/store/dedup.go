@@ -303,7 +303,68 @@ func earliestGUID(a string, aFirst int64, b string, bFirst int64) string {
 // groups by infohash (the safest identity), then groups the remaining rows by
 // normalized title and applies the conservative rules. Different torrents
 // (two different non-empty hashes) are never merged.
+//
+// The pass is restarted when a concurrent writer invalidates its read snapshot
+// (SQLITE_BUSY_SNAPSHOT, 517). A plain busy_timeout cannot help there: the pass
+// reads before it writes, and a commit in between makes the snapshot stale, so
+// SQLite returns 517 immediately. Restarting is safe because every merge is
+// idempotent.
 func (s *Store) MergeDuplicates(ctx context.Context) (DedupeStats, error) {
+	return retryBusySnapshot(ctx, func() (DedupeStats, error) {
+		return s.mergeDuplicatesOnce(ctx)
+	})
+}
+
+// busySnapshotAttempts is how many times a whole cleanup pass may restart
+// after a snapshot conflict, and busySnapshotPause is the base backoff between
+// attempts (attempt n waits n times the base). The conflict is rare: one pass
+// per six hours, and the writer that causes it holds the lock for a moment.
+const busySnapshotAttempts = 3
+
+// busySnapshotPause is a variable so the tests can keep the retry fast.
+var busySnapshotPause = 500 * time.Millisecond
+
+// sqliteCoder is the part of modernc.org/sqlite's error type this package
+// needs. Declaring the interface here keeps the driver out of the file and
+// lets the tests use a plain error.
+type sqliteCoder interface {
+	Code() int
+}
+
+// isBusySnapshot reports SQLITE_BUSY_SNAPSHOT: the read snapshot of a deferred
+// transaction was invalidated by another connection's commit.
+func isBusySnapshot(err error) bool {
+	var coder sqliteCoder
+	return errors.As(err, &coder) && coder.Code() == 517
+}
+
+// retryBusySnapshot runs pass, restarting it while it fails with a snapshot
+// conflict, and honours the caller's cancellation between attempts.
+func retryBusySnapshot(ctx context.Context, pass func() (DedupeStats, error)) (DedupeStats, error) {
+	var (
+		stats DedupeStats
+		err   error
+	)
+	for attempt := 0; attempt < busySnapshotAttempts; attempt++ {
+		if attempt > 0 {
+			timer := time.NewTimer(time.Duration(attempt) * busySnapshotPause)
+			select {
+			case <-ctx.Done():
+				timer.Stop()
+				return stats, ctx.Err()
+			case <-timer.C:
+			}
+		}
+		stats, err = pass()
+		if err == nil || !isBusySnapshot(err) {
+			return stats, err
+		}
+	}
+	return stats, err
+}
+
+// mergeDuplicatesOnce is one cleanup pass, in a single transaction.
+func (s *Store) mergeDuplicatesOnce(ctx context.Context) (DedupeStats, error) {
 	var stats DedupeStats
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {

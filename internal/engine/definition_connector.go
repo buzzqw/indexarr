@@ -1180,17 +1180,24 @@ func (c *DefinitionConnector) newRequest(ctx context.Context, method string, tar
 }
 
 func (c *DefinitionConnector) do(ctx context.Context, request *http.Request) (*Response, error) {
-	return c.doWithFallback(ctx, request, false)
+	return c.doWithFallback(ctx, request, false, false)
+}
+
+// doSearch is do for a search page. A 404 there says the address or its search
+// path is gone, so the mirror circle may try the next address; any other page
+// keeps the stricter rule and does not rotate on 404.
+func (c *DefinitionConnector) doSearch(ctx context.Context, request *http.Request) (*Response, error) {
+	return c.doWithFallback(ctx, request, false, true)
 }
 
 // doFeed uses the feed-friendly transport path (IPv4 fallback on timeout) for
 // latest-list requests. Live searches keep the plain path so a slow host
 // cannot consume the whole fan-out budget.
 func (c *DefinitionConnector) doFeed(ctx context.Context, request *http.Request) (*Response, error) {
-	return c.doWithFallback(ctx, request, true)
+	return c.doWithFallback(ctx, request, true, false)
 }
 
-func (c *DefinitionConnector) doWithFallback(ctx context.Context, request *http.Request, feed bool) (*Response, error) {
+func (c *DefinitionConnector) doWithFallback(ctx context.Context, request *http.Request, feed, search bool) (*Response, error) {
 	// With more than one address every attempt has its own breaker key, so a
 	// dead address only opens its own breaker; the indexer's breaker records
 	// the outcome of the whole circle and fails only when every address did.
@@ -1218,13 +1225,13 @@ func (c *DefinitionConnector) doWithFallback(ctx context.Context, request *http.
 	response, err := send(c.onMirror(request, current))
 	// The other addresses are tried in a circle, so a connector that moved
 	// to a mirror goes back to the first address when the mirror dies too.
-	for step := 1; step < len(c.mirrors) && mirrorDown(response, err); step++ {
+	for step := 1; step < len(c.mirrors) && mirrorDown(response, err, search); step++ {
 		next := (current + step) % len(c.mirrors)
 		retry := c.onMirror(request, next)
 		if retry == nil {
 			break
 		}
-		if again, againErr := send(retry); !mirrorDown(again, againErr) {
+		if again, againErr := send(retry); !mirrorDown(again, againErr, search) {
 			response, err = again, againErr
 			c.mirror.CompareAndSwap(int32(current), int32(next))
 		}
@@ -1339,7 +1346,13 @@ func (c *DefinitionConnector) ownHost(host string) bool {
 // network failure from mirrorFailover, or a Cloudflare page saying the origin
 // behind it is down or unreachable (502, 504, 52x, 530). A 503 is left alone:
 // Cloudflare uses it for its challenge too.
-func mirrorDown(response *Response, err error) bool {
+//
+// On a search page a 404 also means the address is gone: the domain may still
+// answer its home page while the search path has moved (kickass.ws answered
+// 404 on /usearch/ for a whole day while thekat.info worked). Only the search
+// asks for this: on a detail page a 404 can mean the single release was
+// removed, which another mirror would not fix.
+func mirrorDown(response *Response, err error, search bool) bool {
 	if err != nil {
 		// An address whose own breaker or host backoff is open is skipped
 		// too: the loop only runs when the connector has other addresses.
@@ -1347,6 +1360,9 @@ func mirrorDown(response *Response, err error) bool {
 	}
 	if response == nil {
 		return false
+	}
+	if search && response.Status == http.StatusNotFound {
+		return true
 	}
 	switch response.Status {
 	case http.StatusBadGateway, http.StatusGatewayTimeout, 520, 521, 522, 523, 524, 525, 526, 530:
@@ -2069,7 +2085,7 @@ func torrentFilename(title string) string {
 // status listed in search.empty_status as "no results" instead of a failure.
 func (c *DefinitionConnector) fetchSearchPage(ctx context.Context, request *http.Request, build func() (*http.Request, error), relogged *bool) (*Response, bool, error) {
 	stamp := c.session.loginStamp()
-	response, err := c.do(ctx, request)
+	response, err := c.doSearch(ctx, request)
 	if err != nil {
 		return nil, false, err
 	}
@@ -2086,7 +2102,7 @@ func (c *DefinitionConnector) fetchSearchPage(ctx context.Context, request *http
 		if request, err = build(); err != nil {
 			return nil, false, err
 		}
-		if response, err = c.do(ctx, request); err != nil {
+		if response, err = c.doSearch(ctx, request); err != nil {
 			return nil, false, err
 		}
 	}
@@ -2100,7 +2116,7 @@ func (c *DefinitionConnector) fetchSearchPage(ctx context.Context, request *http
 		if request, err = build(); err != nil {
 			return nil, false, err
 		}
-		if response, err = c.do(ctx, request); err != nil {
+		if response, err = c.doSearch(ctx, request); err != nil {
 			return nil, false, err
 		}
 	}

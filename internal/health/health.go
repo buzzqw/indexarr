@@ -776,6 +776,16 @@ func healthCheckCanceled(err error) bool {
 	return errors.Is(err, context.Canceled)
 }
 
+// healthCheckPaused reports an answer that is a pause, not a failure: the
+// per-source breaker refused the request before the site was contacted, or the
+// operator's daily query budget is spent. The history stores both as "paused"
+// and the health model ignores them, so the periodic job must not turn them
+// into a warning: that is what made BT4G look broken at every check while it
+// was only cooling down.
+func healthCheckPaused(err error) bool {
+	return errors.Is(err, engine.ErrBreakerOpen) || errors.Is(err, indexer.ErrQueryLimit)
+}
+
 // checkTarget is one enabled source, with the slot its result belongs to.
 type checkTarget struct {
 	slot    int
@@ -834,8 +844,10 @@ func (c *Checker) checkOne(ctx context.Context, row store.Indexer) Result {
 	result.Err = err
 	// A cancellation is the shutdown of indexarr, not a fault of the site:
 	// the health model already ignores it, and reporting one warning per
-	// indexer at every restart hides the real failures.
-	if err != nil && !healthCheckCanceled(err) {
+	// indexer at every restart hides the real failures. A pause is not a new
+	// failure either: the history already says "paused" and WARNing for it
+	// repeated the same breaker state at every periodic check.
+	if err != nil && !healthCheckCanceled(err) && !healthCheckPaused(err) {
 		c.logger.Warn("health check failed", "indexer", row.Slug,
 			"error", c.manager.RedactError(row.ID, err))
 	}
