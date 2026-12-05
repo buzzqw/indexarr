@@ -57,7 +57,7 @@ type Indexer struct {
 	// NonLatinSkip never does.
 	NonLatin  string
 	CreatedAt time.Time
-	UpdatedAt             time.Time
+	UpdatedAt time.Time
 }
 
 // Secret is one vault-sealed value belonging to an indexer.

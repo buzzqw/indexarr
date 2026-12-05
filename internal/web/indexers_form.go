@@ -75,29 +75,29 @@ type compactFormView struct {
 	RequestTimeoutSeconds     int
 	// NonLatin is the indexer's choice for queries in another script and
 	// NonLatinAuto what the automatic choice does for this site.
-	NonLatin     string
-	NonLatinAuto string
-	IntervalChoices           []indexerSettingOption
-	FrequencyLabel            string
-	Categories                []categoryChoice
-	CategoryHelp              string
-	Help                      string
-	RequiredFields            []indexerSettingField
-	AccessFields              []indexerSettingField
-	AccessMethods             []accessMethodView
-	IsPrivate                 bool
-	CanImportCookie           bool
-	CookieAlternative         bool
-	LoginVariantID            string
-	NoAccessFields            bool
-	AdvancedFields            []indexerSettingField
-	Problems                  []string
-	Note                      string
-	StateWarning              string
-	MirrorWarning             string
-	TLSWarning                string
-	ChangeSiteURL             string
-	IndexSources              []indexSourceView
+	NonLatin          string
+	NonLatinAuto      string
+	IntervalChoices   []indexerSettingOption
+	FrequencyLabel    string
+	Categories        []categoryChoice
+	CategoryHelp      string
+	Help              string
+	RequiredFields    []indexerSettingField
+	AccessFields      []indexerSettingField
+	AccessMethods     []accessMethodView
+	IsPrivate         bool
+	CanImportCookie   bool
+	CookieAlternative bool
+	LoginVariantID    string
+	NoAccessFields    bool
+	AdvancedFields    []indexerSettingField
+	Problems          []string
+	Note              string
+	StateWarning      string
+	MirrorWarning     string
+	TLSWarning        string
+	ChangeSiteURL     string
+	IndexSources      []indexSourceView
 }
 
 type indexSourceView struct {

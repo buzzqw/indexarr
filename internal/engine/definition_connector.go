@@ -1308,8 +1308,14 @@ func definitionMirrors(base *url.URL, others []string) []*url.URL {
 // onMirror returns request sent to mirrors[index]. Only a request for one of
 // the definition's own hosts moves; a request elsewhere (a tracker, a CDN)
 // stays as it is. It returns nil when the body cannot be sent twice.
+//
+// The first address is a target like the others: a release page stored while
+// the connector used another address (torrentgalaxy.one, gone since
+// 2026-10-28) must go back to the first one (torrentgalaxy.info). With index 0
+// left out, such a link was sent to the dead host by every attempt of the
+// circle and the 8,005 releases seen before the move could not be opened.
 func (c *DefinitionConnector) onMirror(request *http.Request, index int) *http.Request {
-	if index <= 0 || index >= len(c.mirrors) || !c.ownHost(request.URL.Host) {
+	if index < 0 || index >= len(c.mirrors) || !c.ownHost(request.URL.Host) {
 		return request
 	}
 	target := c.mirrors[index]
@@ -1452,6 +1458,11 @@ func transportCause(err error) string {
 	text := err.Error()
 	if errors.As(err, &urlErr) && urlErr.Err != nil {
 		text = urlErr.Err.Error()
+	}
+	// An error that already went through requestError (a nested fetch)
+	// carries its own prefix: keep only the cause.
+	for strings.HasPrefix(text, "request failed: ") {
+		text = strings.TrimPrefix(text, "request failed: ")
 	}
 	text = causeHost.ReplaceAllString(text, "")
 	text = causeURL.ReplaceAllString(text, "<url>")

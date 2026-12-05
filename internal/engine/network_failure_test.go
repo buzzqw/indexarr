@@ -381,3 +381,68 @@ func TestRequestErrorKeepsAnUnnamedCauseWithoutTheAddress(t *testing.T) {
 		}
 	}
 }
+
+// A release page stored while the connector used a second address must open
+// on the first one when that address is gone. TorrentGalaxyClone keeps 8,005
+// releases seen on torrentgalaxy.one (NXDOMAIN since 2026-10-28) and their
+// pages never moved to torrentgalaxy.info, the first address: the circle left
+// the first address out and sent the link to the dead host every time.
+func TestDownloadMovesAStoredLinkBackToTheFirstAddress(t *testing.T) {
+	var hits atomic.Int32
+	live := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		if r.URL.Path != "/torrent/42" {
+			http.NotFound(w, r)
+			return
+		}
+		writeBody(t, w, []byte(`<html><body><a href="magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&dn=Old">m</a></body></html>`))
+	}))
+	t.Cleanup(live.Close)
+	def, err := definition.Parse([]byte(`schema: 1
+meta:
+  id: first-address
+  name: First address
+  type: public
+  protocol: torrent
+  urls:
+    - ` + live.URL + `/
+    - http://indexarr-old.invalid/
+capabilities:
+  search: [q]
+search:
+  request:
+    get: /search
+  response:
+    type: html
+    rows: { selector: "tr" }
+    fields:
+      title: { selector: "a" }
+      details: { selector: "a", attr: href, type: url }
+download:
+  resolve_on: grab
+  from: details
+  extract:
+    - magnet: { selector: 'a[href^="magnet:"]', attr: href }
+`))
+	if err != nil {
+		t.Fatalf("parse definition: %v", err)
+	}
+	connector, err := NewDefinitionConnector(DefinitionConfig{
+		Indexer:    IndexerRef{Slug: def.Meta.ID, Name: def.Meta.Name},
+		Definition: def,
+		Transport:  NewTransport(TransportConfig{AllowPrivate: true}),
+	})
+	if err != nil {
+		t.Fatalf("NewDefinitionConnector: %v", err)
+	}
+	payload, err := connector.Download(context.Background(), Item{Title: "Old", DetailsURL: "http://indexarr-old.invalid/torrent/42"})
+	if err != nil {
+		t.Fatalf("Download: %v", err)
+	}
+	if !strings.Contains(payload.Magnet, "0123456789abcdef") {
+		t.Fatalf("magnet = %q, want the one of the first address", payload.Magnet)
+	}
+	if hits.Load() == 0 {
+		t.Fatal("the first address was never asked")
+	}
+}
