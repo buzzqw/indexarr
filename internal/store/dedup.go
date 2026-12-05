@@ -671,8 +671,9 @@ func (s *Store) HashlessSources(ctx context.Context, scanLimit int) ([]HashlessS
 		WHERE r.infohash = '' AND r.protocol = 'torrent'
 			AND rs.download_ref <> ''
 			AND (rs.quarantined_until = 0 OR rs.quarantined_until <= ?)
+			AND rs.enrich_retry_at <= ?
 		ORDER BY r.id, rs.indexer_id
-		LIMIT ?`, time.Now().Unix(), scanLimit)
+		LIMIT ?`, time.Now().Unix(), time.Now().Unix(), scanLimit)
 	if err != nil {
 		return nil, fmt.Errorf("list hashless sources: %w", err)
 	}

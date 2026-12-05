@@ -143,6 +143,10 @@ search:
     params_multi:
       free: ['{{ settings.freeleech | ifset("on") }}']
   pagination: { type: page, start: 1, max_pages: 3, param: p, stop_when: empty_rows }
+  # The apps repeat the same titles every 6-8 hours (Gextto's cycle): in the
+  # week to 2026-12-05 2,210 of 3,171 searches repeated one made less than 8 h
+  # before, and 322 were refused by the site's rate limit. A page stays 8 h.
+  cache: 8h
   # An expired cookie is answered with the login page, not with an empty
   # result set: fail loudly instead of showing zero releases.
   blocked: { selector: 'form[action="do-login.php"]', message: "the IPTorrents session cookie has expired: paste a new one from the browser" }

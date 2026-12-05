@@ -175,10 +175,15 @@ func TestEnrichStopsRetryingADeadReleasePage(t *testing.T) {
 	}
 }
 
-// TestEnrichNotesATemporaryFailureWithoutQuarantine keeps the quarantine for
-// dead links only: a login or a timeout says nothing about the release.
+// TestEnrichNotesATemporaryFailureWithoutQuarantine keeps the download
+// quarantine for dead links only: a login or a timeout says nothing about the
+// release, and an app's grab must still try it. The backfill itself waits
+// before opening that page again: in the field the same ten
+// TorrentGalaxyClone releases failed at every pass for a week.
 func TestEnrichNotesATemporaryFailureWithoutQuarantine(t *testing.T) {
+	var hits atomic.Int32
 	broken := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
 		w.WriteHeader(http.StatusInternalServerError)
 	}))
 	t.Cleanup(broken.Close)
@@ -193,18 +198,91 @@ func TestEnrichNotesATemporaryFailureWithoutQuarantine(t *testing.T) {
 		t.Fatalf("SealDownloadRef: %v", err)
 	}
 	seedHashlessSource(t, st, ref, id, "Broken Release")
+	before, err := st.HashlessSources(context.Background(), 100)
+	if err != nil || len(before) != 1 {
+		t.Fatalf("HashlessSources before = %v, %v", before, err)
+	}
 
 	for pass := 1; pass <= 3; pass++ {
 		if _, err := m.EnrichMissingInfohashes(context.Background(), 10); err != nil {
 			t.Fatalf("pass %d: %v", pass, err)
 		}
 	}
-	// Still a candidate every time: the source is not quarantined.
+	if got := hits.Load(); got == 0 {
+		t.Fatal("the page was never opened")
+	}
+	first := hits.Load()
+	for pass := 4; pass <= 5; pass++ {
+		if _, err := m.EnrichMissingInfohashes(context.Background(), 10); err != nil {
+			t.Fatalf("pass %d: %v", pass, err)
+		}
+	}
+	if got := hits.Load(); got != first {
+		t.Fatalf("page opened again by later passes: %d requests, want %d", got, first)
+	}
+	// Not a backfill candidate until its wait is over...
 	items, err := st.HashlessSources(context.Background(), 100)
 	if err != nil {
 		t.Fatalf("HashlessSources: %v", err)
 	}
-	if len(items) != 1 {
-		t.Fatalf("sources = %d, want the release still attempted", len(items))
+	if len(items) != 0 {
+		t.Fatalf("sources = %d, want the failing release waiting", len(items))
+	}
+	// ...but its link is not quarantined for a grab.
+	sources, err := st.ReleaseSourcesFor(context.Background(), before[0].ReleaseID)
+	if err != nil || len(sources) != 1 {
+		t.Fatalf("ReleaseSourcesFor = %v, %v", sources, err)
+	}
+	for _, source := range sources {
+		if !source.QuarantinedUntil.IsZero() {
+			t.Fatalf("source quarantined until %v, want no quarantine", source.QuarantinedUntil)
+		}
+	}
+}
+
+// TestEnrichLeavesAFailingSiteAloneForThePass: after one failure that is not
+// a dead page the pass moves on to the other sites; the next pass tries the
+// next releases of that site instead of the same ones.
+func TestEnrichLeavesAFailingSiteAloneForThePass(t *testing.T) {
+	var hits atomic.Int32
+	seen := make(chan string, 64)
+	broken := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		seen <- r.URL.Path
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	t.Cleanup(broken.Close)
+
+	st := newTestStore(t)
+	v := newTestVault(t, 13)
+	seedDefinition(t, st, "enrich-flaky", "", enrichDefinition("enrich-flaky", broken.URL, false))
+	id := createIndexer(t, st, "enrich-flaky", "enrich-flaky", "Flaky", "torrent", "{}")
+	m := newTestManager(t, st, v)
+	for _, name := range []string{"a", "b", "c", "d"} {
+		ref, err := SealDownloadRef(v, id, engine.Item{Title: name, DetailsURL: broken.URL + "/" + name + ".html"})
+		if err != nil {
+			t.Fatalf("SealDownloadRef: %v", err)
+		}
+		seedHashlessSource(t, st, ref, id, "Release "+name)
+	}
+	report, err := m.EnrichMissingInfohashes(context.Background(), 10)
+	if err != nil {
+		t.Fatalf("EnrichMissingInfohashes: %v", err)
+	}
+	if report.Attempted != 1 {
+		t.Fatalf("attempted = %d in one pass, want 1 (the site is left alone after a failure)", report.Attempted)
+	}
+	paths := map[string]bool{}
+	for pass := 2; pass <= 4; pass++ {
+		if _, err := m.EnrichMissingInfohashes(context.Background(), 10); err != nil {
+			t.Fatalf("pass %d: %v", pass, err)
+		}
+	}
+	close(seen)
+	for path := range seen {
+		paths[path] = true
+	}
+	if len(paths) != 4 {
+		t.Fatalf("four passes opened %v, want each of the four releases once", paths)
 	}
 }

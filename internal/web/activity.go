@@ -378,6 +378,8 @@ func (s *Server) liveState(lang i18n.Language, entry store.AppSearchLive) (strin
 			return "skipped", i18n.T(lang, "logs.live.reason.queue")
 		case strings.Contains(errText, "no request is waiting"):
 			return "skipped", i18n.T(lang, "logs.live.reason.abandoned")
+		case strings.Contains(errText, "another script"):
+			return "skipped", i18n.T(lang, "logs.live.reason.nonLatin")
 		}
 		return "skipped", entry.Error
 	case entry.TimedOut && strings.Contains(errText, "waiting for a slot"):

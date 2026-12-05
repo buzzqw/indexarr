@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"path"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -1425,7 +1426,42 @@ func (c *DefinitionConnector) requestError(err error) error {
 	if kind == "timed out" {
 		return errors.New("request failed: timed out")
 	}
+	if cause := transportCause(err); cause != "" {
+		return errors.New("request failed: " + cause)
+	}
 	return errors.New("request failed")
+}
+
+var (
+	// causeURL matches any absolute link: the passkey of a private tracker
+	// travels in the query string, so no URL may reach the log or the history.
+	causeURL = regexp.MustCompile(`[A-Za-z][A-Za-z0-9+.-]*://[^\s"']+`)
+	// causeSecret drops a key=value pair that names a credential, in case a
+	// transport message quotes one without the scheme.
+	causeSecret = regexp.MustCompile(`(?i)(passkey|apikey|api_key|token|sid|session|auth)=[^\s&"']+`)
+	// causeHost drops the host the transport puts in front of its errors.
+	causeHost = regexp.MustCompile(`engine: (?:request|read|host) [^\s:]+(?::\d+)?: `)
+)
+
+// transportCause keeps the reason of a transport failure the other branches
+// do not name, without the address. «request failed» alone hid why the
+// TorrentGalaxyClone backfill failed 180 times in a week: a redirect loop, a
+// link to another scheme and a TLS handshake need different fixes.
+func transportCause(err error) string {
+	var urlErr *url.Error
+	text := err.Error()
+	if errors.As(err, &urlErr) && urlErr.Err != nil {
+		text = urlErr.Err.Error()
+	}
+	text = causeHost.ReplaceAllString(text, "")
+	text = causeURL.ReplaceAllString(text, "<url>")
+	text = causeSecret.ReplaceAllString(text, "$1=<hidden>")
+	text = strings.Join(strings.Fields(text), " ")
+	const limit = 160
+	if len(text) > limit {
+		text = text[:limit] + "…"
+	}
+	return text
 }
 
 // networkFailure names the kind of a transport failure without the host or

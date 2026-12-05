@@ -579,6 +579,12 @@ func (m *Manager) liveOne(reqCtx, workCtx context.Context, indexer store.Indexer
 		outcome.Duration = time.Since(started)
 		return outcome
 	}
+	if IsNonLatinQuery(req.Query) && m.skipsNonLatin(workCtx, indexer, req.Query) {
+		outcome.Skipped = true
+		outcome.Err = NonLatinSkipReason
+		outcome.Duration = time.Since(started)
+		return outcome
+	}
 	outcome.Mode = string(plan.mode)
 	outcome.Fallback = plan.fallback
 	outcome.Query = plan.request.Query
@@ -1114,4 +1120,24 @@ func (m *Manager) storeLiveItems(ctx context.Context, indexer store.Indexer, ite
 		m.store.InvalidateCounts()
 	}
 	return stored, nil
+}
+
+// NonLatinSkipReason is the outcome text of an indexer left out because the
+// query is written in a script the site does not carry.
+const NonLatinSkipReason = "title in another script: not sent to this site"
+
+// skipsNonLatin applies the indexer's choice for a query in another script.
+// The definition is read only for such a query and only on the automatic
+// choice; a definition that cannot be read sends the query as before.
+func (m *Manager) skipsNonLatin(ctx context.Context, indexer store.Indexer, query string) bool {
+	choice := store.NormalizeNonLatin(indexer.NonLatin)
+	language := ""
+	if choice == store.NonLatinAuto {
+		def, err := m.definitionFor(ctx, indexer)
+		if err != nil || def == nil {
+			return false
+		}
+		language = def.Meta.Language
+	}
+	return skipNonLatinQuery(choice, language, query)
 }

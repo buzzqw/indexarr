@@ -59,6 +59,7 @@ func (m *Manager) EnrichMissingInfohashes(ctx context.Context, perIndexer int) (
 		parsed, openErr := OpenDownloadRef(m.vault, candidate.DownloadRef)
 		if openErr != nil {
 			report.Failed++
+			m.deferEnrichment(ctx, candidate)
 			continue
 		}
 		// A Smartfeed topic is sealed for the native MirCrew indexer: only a
@@ -78,6 +79,13 @@ func (m *Manager) EnrichMissingInfohashes(ctx context.Context, perIndexer int) (
 		if downloadErr != nil {
 			report.Failed++
 			m.recordEnrichFailure(ctx, candidate, downloadErr)
+			// Anything but a dead page says the site is not answering as
+			// expected: leave it alone for the rest of this pass. Asking the
+			// next nine releases only opened its breaker, which then paused
+			// the searches of the apps too.
+			if !errors.Is(downloadErr, engine.ErrLinkGone) {
+				used[candidate.IndexerID] = perIndexer
+			}
 			continue
 		}
 		hash := feed.MagnetHash(payload.Magnet)
@@ -88,6 +96,7 @@ func (m *Manager) EnrichMissingInfohashes(ctx context.Context, perIndexer int) (
 		}
 		if hash == "" {
 			report.Failed++
+			m.deferEnrichment(ctx, candidate)
 			continue
 		}
 		if len(payload.Body) > 0 {
@@ -144,6 +153,30 @@ func (m *Manager) recordEnrichFailure(ctx context.Context, candidate store.Hashl
 		return
 	}
 	_ = m.store.RecordSourceDownloadNotice(ctx, candidate.ReleaseID, candidate.IndexerID, downloadErr.Error())
+	// A breaker or a rate limit belongs to the site, not to this release: the
+	// release keeps its turn for when the site answers again.
+	if errors.Is(downloadErr, engine.ErrBreakerOpen) || errors.Is(downloadErr, engine.ErrRateLimited) ||
+		errors.Is(downloadErr, context.Canceled) {
+		return
+	}
+	m.deferEnrichment(ctx, candidate)
+}
+
+// deferEnrichment moves the next backfill of one source by a growing wait.
+// Without it the candidates, read oldest first, were the same ten failing
+// releases at every pass and the rest of the site was never reached.
+func (m *Manager) deferEnrichment(ctx context.Context, candidate store.HashlessSource) {
+	failures, until, err := m.store.DeferSourceEnrichment(ctx, candidate.ReleaseID, candidate.IndexerID)
+	if err != nil {
+		m.logger.Debug("indexer: cannot defer the infohash backfill", "indexer", candidate.IndexerSlug, "error", err)
+		return
+	}
+	if failures == 3 {
+		m.logger.Info("indexer: infohash backfill paused for a week",
+			"indexer", candidate.IndexerSlug,
+			"release", candidate.Title,
+			"retry_after", until.Format(time.RFC3339))
+	}
 }
 
 // engagesOnGrab reports an indexer whose download runs an engagement action

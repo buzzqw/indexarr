@@ -42,6 +42,10 @@ search:
       category: all
       page: rss
   pagination: { type: page, start: 1, step: 1, max_pages: 3, param: p, stop_when: empty_rows }
+  # The site rate-limits hard (152 of 312 searches refused or behind the open
+  # breaker in the week to 2026-12-05) and the apps repeat the same titles
+  # every 6-8 hours: a page stays 8 h.
+  cache: 8h
   response:
     type: xml
     rows: { path: rss.channel.item }

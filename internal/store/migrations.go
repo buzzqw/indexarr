@@ -110,9 +110,19 @@ const (
 	// allocated about 32 MB on a 90k-row cache; with the key in the table SQL
 	// can group only the rows that can actually match.
 	indexarr2NormTitleVersion = 33
+	// indexarr2EnrichBackoffVersion gives the infohash backfill its own retry
+	// time per source. Only a 404 quarantined a source, so a page failing for
+	// any other reason was opened again at every pass: the same ten
+	// TorrentGalaxyClone releases failed 26 times a day for a week.
+	indexarr2EnrichBackoffVersion = 34
+	// indexarr2NonLatinVersion stores what an indexer does with a query in
+	// another script. In the week to 2026-12-05 11% of the searches sent to
+	// the sites were titles in Chinese, Thai, Hindi or Hebrew (the aliases of
+	// a film or a series), and eight indexers never found anything for them.
+	indexarr2NonLatinVersion = 35
 	// latestSchemaVersion is the newest numbered migration. Tests use it
 	// instead of pinning a version so a new migration does not break them.
-	latestSchemaVersion = indexarr2NormTitleVersion
+	latestSchemaVersion = indexarr2NonLatinVersion
 )
 
 const schemaMigrationsDDL = `CREATE TABLE IF NOT EXISTS schema_migrations (

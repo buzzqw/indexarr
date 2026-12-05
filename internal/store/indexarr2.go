@@ -51,7 +51,12 @@ type Indexer struct {
 	// RequestTimeoutSeconds overrides the global fetch_timeout_seconds for
 	// this indexer when positive. Zero keeps the shared timeout.
 	RequestTimeoutSeconds int
-	CreatedAt             time.Time
+	// NonLatin says what to do with a query written in another script
+	// (Chinese, Thai, Cyrillic…), as the apps send for a title's aliases:
+	// "" follows the site's language, NonLatinSend always asks the site,
+	// NonLatinSkip never does.
+	NonLatin  string
+	CreatedAt time.Time
 	UpdatedAt             time.Time
 }
 
@@ -180,7 +185,7 @@ const definitionColumns = `id, schema_version, family, state, origin, author,
 const indexerColumns = `id, definition_id, protocol, slug, name, enabled, priority,
 	download_client_id, config_json, tags, proxy_id, query_limit, grab_limit,
 	min_seeders, seed_ratio, seed_time_minutes, season_pack_seed_time_minutes,
-	interval_seconds, request_timeout_seconds, created_at, updated_at`
+	interval_seconds, request_timeout_seconds, non_latin, created_at, updated_at`
 
 // UpsertDefinition inserts or replaces a definition by id.
 func (s *Store) UpsertDefinition(ctx context.Context, d Definition) error {
@@ -320,14 +325,14 @@ func createIndexer(ctx context.Context, db dbExecer, in Indexer) (int64, error) 
 		INSERT INTO indexers(definition_id, protocol, slug, name, enabled, priority,
 			download_client_id, config_json, proxy_id, tags, query_limit, grab_limit,
 			min_seeders, seed_ratio, seed_time_minutes, season_pack_seed_time_minutes,
-			interval_seconds, request_timeout_seconds, created_at, updated_at)
-		VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			interval_seconds, request_timeout_seconds, non_latin, created_at, updated_at)
+		VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		RETURNING id`,
 		in.DefinitionID, in.Protocol, strings.TrimSpace(in.Slug), strings.TrimSpace(in.Name),
 		boolInt(in.Enabled), in.Priority, in.DownloadClientID, in.ConfigJSON, proxy, in.Tags,
 		in.QueryLimit, in.GrabLimit, in.MinSeeders, in.SeedRatio,
 		in.SeedTimeMinutes, in.SeasonPackSeedTimeMinutes,
-		in.IntervalSeconds, in.RequestTimeoutSeconds, created.Unix(), updated.Unix()).Scan(&id)
+		in.IntervalSeconds, in.RequestTimeoutSeconds, NormalizeNonLatin(in.NonLatin), created.Unix(), updated.Unix()).Scan(&id)
 	if err != nil {
 		return 0, fmt.Errorf("create indexer: %w", err)
 	}
@@ -388,7 +393,7 @@ func scanIndexer(scanner interface{ Scan(...any) error }) (Indexer, error) {
 		&out.Name, &enabled, &out.Priority, &out.DownloadClientID, &out.ConfigJSON,
 		&out.Tags, &proxy, &out.QueryLimit, &out.GrabLimit, &out.MinSeeders,
 		&out.SeedRatio, &out.SeedTimeMinutes, &out.SeasonPackSeedTimeMinutes,
-		&out.IntervalSeconds, &out.RequestTimeoutSeconds, &created, &updated); err != nil {
+		&out.IntervalSeconds, &out.RequestTimeoutSeconds, &out.NonLatin, &created, &updated); err != nil {
 		return Indexer{}, err
 	}
 	out.Enabled = enabled != 0
@@ -419,13 +424,13 @@ func (s *Store) UpdateIndexer(ctx context.Context, in Indexer) error {
 			proxy_id = ?, tags = ?, query_limit = ?, grab_limit = ?,
 			min_seeders = ?, seed_ratio = ?, seed_time_minutes = ?,
 			season_pack_seed_time_minutes = ?, interval_seconds = ?,
-			request_timeout_seconds = ?, updated_at = ?
+			request_timeout_seconds = ?, non_latin = ?, updated_at = ?
 		WHERE id = ?`,
 		in.DefinitionID, in.Protocol, strings.TrimSpace(in.Slug), strings.TrimSpace(in.Name),
 		boolInt(in.Enabled), in.Priority, in.DownloadClientID, in.ConfigJSON, proxy, in.Tags,
 		in.QueryLimit, in.GrabLimit, in.MinSeeders, in.SeedRatio,
 		in.SeedTimeMinutes, in.SeasonPackSeedTimeMinutes,
-		in.IntervalSeconds, in.RequestTimeoutSeconds, time.Now().Unix(), in.ID)
+		in.IntervalSeconds, in.RequestTimeoutSeconds, NormalizeNonLatin(in.NonLatin), time.Now().Unix(), in.ID)
 	if err != nil {
 		return fmt.Errorf("update indexer %d: %w", in.ID, err)
 	}
@@ -1430,4 +1435,23 @@ func (s *Store) SetIndexerProtocol(ctx context.Context, id int64, protocol strin
 		s.InvalidateCounts()
 	}
 	return err
+}
+
+// Values of Indexer.NonLatin. The empty value follows the site's language.
+const (
+	NonLatinAuto = ""
+	NonLatinSend = "send"
+	NonLatinSkip = "skip"
+)
+
+// NormalizeNonLatin maps any unknown value to the automatic choice.
+func NormalizeNonLatin(value string) string {
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case NonLatinSend:
+		return NonLatinSend
+	case NonLatinSkip:
+		return NonLatinSkip
+	default:
+		return NonLatinAuto
+	}
 }

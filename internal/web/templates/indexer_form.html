@@ -128,6 +128,15 @@
         <p class="help">{{T "indexerForm.liveOnMissHelp"}}</p>
       </div>
       {{end}}
+      <div class="field">
+        <label for="non_latin">{{T "indexerForm.nonLatin"}}</label>
+        <select id="non_latin" name="non_latin" title="{{T "indexerForm.nonLatinTip"}}">
+          <option value=""{{if eq .NonLatin ""}} selected{{end}}>{{if eq .NonLatinAuto "send"}}{{T "indexerForm.nonLatinAutoSend"}}{{else if eq .NonLatinAuto "skip"}}{{T "indexerForm.nonLatinAutoSkip"}}{{else}}{{T "indexerForm.nonLatinAutoOwn"}}{{end}}</option>
+          <option value="send"{{if eq .NonLatin "send"}} selected{{end}}>{{T "indexerForm.nonLatinSend"}}</option>
+          <option value="skip"{{if eq .NonLatin "skip"}} selected{{end}}>{{T "indexerForm.nonLatinSkip"}}</option>
+        </select>
+        <p class="help">{{T "indexerForm.nonLatinHelp"}}</p>
+      </div>
     </div>
   </section>
 

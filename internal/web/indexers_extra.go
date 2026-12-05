@@ -120,9 +120,12 @@ type indexerJSON struct {
 	IntervalSeconds int    `json:"interval_seconds,omitempty"`
 	// RequestTimeoutSeconds is the per-indexer request timeout; zero keeps the
 	// global one.
-	RequestTimeoutSeconds int               `json:"request_timeout_seconds,omitempty"`
-	Tags                  []string          `json:"tags,omitempty"`
-	Settings              map[string]string `json:"settings,omitempty"`
+	RequestTimeoutSeconds int `json:"request_timeout_seconds,omitempty"`
+	// NonLatin is the choice for queries in another script: "" follows the
+	// site's language, "send" or "skip" override it.
+	NonLatin string            `json:"non_latin,omitempty"`
+	Tags     []string          `json:"tags,omitempty"`
+	Settings map[string]string `json:"settings,omitempty"`
 }
 
 type indexersJSON struct {
@@ -177,6 +180,7 @@ func (s *Server) indexersExport(w http.ResponseWriter, r *http.Request) {
 			DownloadClient:        clientNames[in.DownloadClientID],
 			IntervalSeconds:       in.IntervalSeconds,
 			RequestTimeoutSeconds: in.RequestTimeoutSeconds,
+			NonLatin:              in.NonLatin,
 			Tags:                  splitTagList(in.Tags),
 			Settings:              settings,
 		})
@@ -263,6 +267,7 @@ func (s *Server) indexersImport(w http.ResponseWriter, r *http.Request) {
 		enabled := entry.Enabled
 		interval := entry.IntervalSeconds
 		requestTimeout := entry.RequestTimeoutSeconds
+		nonLatin := entry.NonLatin
 		var downloadClientID *int64
 		if clientID, ok := clientIDs[strings.ToLower(strings.TrimSpace(entry.DownloadClient))]; ok {
 			downloadClientID = &clientID
@@ -278,6 +283,7 @@ func (s *Server) indexersImport(w http.ResponseWriter, r *http.Request) {
 			DownloadClientID:      downloadClientID,
 			IntervalSeconds:       &interval,
 			RequestTimeoutSeconds: &requestTimeout,
+			NonLatin:              &nonLatin,
 			Settings:              entry.Settings,
 		}); err != nil {
 			invalid++

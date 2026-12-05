@@ -2,10 +2,12 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -347,5 +349,35 @@ func TestCircleSkipsAnAddressInHostBackoff(t *testing.T) {
 	}
 	if connector.mirror.Load() != 0 {
 		t.Errorf("mirror = %d, want 0", connector.mirror.Load())
+	}
+}
+
+// A failure none of the named classes covers used to become «request failed»
+// with nothing else: 180 TorrentGalaxyClone backfills in a week said only
+// that. The cause stays, the address and any credential do not.
+func TestRequestErrorKeepsAnUnnamedCauseWithoutTheAddress(t *testing.T) {
+	connector := &DefinitionConnector{}
+	cases := []struct {
+		err       error
+		want      string
+		forbidden []string
+	}{
+		{fmt.Errorf("engine: stopped after %d redirects", 10), "stopped after 10 redirects", nil},
+		{&url.Error{Op: "Get", URL: "https://tracker.example/dl?passkey=SECRET", Err: errors.New("unsupported protocol scheme \"magnet\"")},
+			"unsupported protocol scheme", []string{"SECRET", "tracker.example"}},
+		{fmt.Errorf("engine: request tracker.example: %w", errors.New("tls: handshake failure on https://tracker.example/x?passkey=SECRET")),
+			"tls: handshake failure", []string{"SECRET", "tracker.example"}},
+		{errors.New("weird failure token=abc123"), "weird failure", []string{"abc123"}},
+	}
+	for _, tc := range cases {
+		got := connector.requestError(tc.err).Error()
+		if !strings.HasPrefix(got, "request failed: ") || !strings.Contains(got, tc.want) {
+			t.Errorf("requestError(%v) = %q, want request failed: …%s…", tc.err, got, tc.want)
+		}
+		for _, secret := range tc.forbidden {
+			if strings.Contains(got, secret) {
+				t.Errorf("requestError(%v) = %q leaks %q", tc.err, got, secret)
+			}
+		}
 	}
 }

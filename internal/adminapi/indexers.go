@@ -32,6 +32,7 @@ type indexerRequest struct {
 	SeasonPackSeedTimeMinutes *int           `json:"season_pack_seed_time_minutes"`
 	IntervalSeconds           *int           `json:"interval_seconds"`
 	RequestTimeoutSeconds     *int           `json:"request_timeout_seconds"`
+	NonLatin                  *string        `json:"non_latin"`
 	Settings                  map[string]any `json:"settings"`
 }
 
@@ -52,6 +53,7 @@ type indexerResponse struct {
 	SeedTimeMinutes           int       `json:"seed_time_minutes"`
 	SeasonPackSeedTimeMinutes int       `json:"season_pack_seed_time_minutes"`
 	IntervalSeconds           int       `json:"interval_seconds"`
+	NonLatin                  string    `json:"non_latin"`
 	HasSecrets                bool      `json:"has_secrets"`
 	CreatedAt                 time.Time `json:"created_at"`
 	UpdatedAt                 time.Time `json:"updated_at"`
@@ -197,6 +199,7 @@ func (req indexerRequest) input() indexersvc.Input {
 		Enabled:                   req.Enabled,
 		IntervalSeconds:           req.IntervalSeconds,
 		RequestTimeoutSeconds:     req.RequestTimeoutSeconds,
+		NonLatin:                  req.NonLatin,
 		QueryLimit:                req.QueryLimit,
 		GrabLimit:                 req.GrabLimit,
 		MinSeeders:                req.MinSeeders,
@@ -441,6 +444,7 @@ func (s *Server) indexerResponse(r *http.Request, in store.Indexer) (indexerResp
 		SeedTimeMinutes:           in.SeedTimeMinutes,
 		SeasonPackSeedTimeMinutes: in.SeasonPackSeedTimeMinutes,
 		IntervalSeconds:           in.IntervalSeconds,
+		NonLatin:                  in.NonLatin,
 		HasSecrets:                len(secrets) > 0,
 		CreatedAt:                 in.CreatedAt,
 		UpdatedAt:                 in.UpdatedAt,

@@ -770,6 +770,11 @@ func (s *Server) indexerInputFromForm(r *http.Request, parsed *definition.Defini
 		}
 		requestTimeout = &seconds
 	}
+	var nonLatin *string
+	if values, present := r.Form["non_latin"]; present {
+		value := store.NormalizeNonLatin(firstValue(values))
+		nonLatin = &value
+	}
 	return indexersvc.Input{
 		DefinitionID:              strings.TrimSpace(r.FormValue("definition_id")),
 		Name:                      strings.TrimSpace(r.FormValue("name")),
@@ -780,6 +785,7 @@ func (s *Server) indexerInputFromForm(r *http.Request, parsed *definition.Defini
 		Enabled:                   &enabled,
 		IntervalSeconds:           interval,
 		RequestTimeoutSeconds:     requestTimeout,
+		NonLatin:                  nonLatin,
 		Settings:                  settings,
 		ProxyID:                   proxyID,
 		ClearProxy:                clearProxy,

@@ -12,6 +12,7 @@ import (
 	"github.com/buzzqw/indexarr/internal/definition"
 	"github.com/buzzqw/indexarr/internal/feed"
 	"github.com/buzzqw/indexarr/internal/i18n"
+	"github.com/buzzqw/indexarr/internal/indexer"
 	"github.com/buzzqw/indexarr/internal/indexersvc"
 	"github.com/buzzqw/indexarr/internal/smartfeed"
 	"github.com/buzzqw/indexarr/internal/store"
@@ -72,6 +73,10 @@ type compactFormView struct {
 	URLLabel                  string
 	IntervalSeconds           int
 	RequestTimeoutSeconds     int
+	// NonLatin is the indexer's choice for queries in another script and
+	// NonLatinAuto what the automatic choice does for this site.
+	NonLatin     string
+	NonLatinAuto string
 	IntervalChoices           []indexerSettingOption
 	FrequencyLabel            string
 	Categories                []categoryChoice
@@ -139,6 +144,7 @@ func (s *Server) buildCompactIndexerForm(r *http.Request, defID string, current 
 	if current != nil {
 		data.IntervalSeconds = current.IntervalSeconds
 		data.RequestTimeoutSeconds = current.RequestTimeoutSeconds
+		data.NonLatin = current.NonLatin
 	}
 	if in != nil {
 		data.Name = in.Name
@@ -152,6 +158,9 @@ func (s *Server) buildCompactIndexerForm(r *http.Request, defID string, current 
 		}
 		if in.RequestTimeoutSeconds != nil {
 			data.RequestTimeoutSeconds = *in.RequestTimeoutSeconds
+		}
+		if in.NonLatin != nil {
+			data.NonLatin = store.NormalizeNonLatin(*in.NonLatin)
 		}
 		data.Tags = strings.Join(in.Tags, ", ")
 		if in.Enabled != nil {
@@ -212,6 +221,7 @@ func (s *Server) buildCompactIndexerForm(r *http.Request, defID string, current 
 		return compactFormView{}, err
 	}
 	data.DefinitionName = parsed.Meta.Name
+	data.NonLatinAuto = indexer.NonLatinAutoBehaviour(parsed.Meta.Language)
 	data.Derived = parsed.IsDerived()
 	data.CatalogSource = parsed.HasCatalog()
 	data.CanImportCookie = definitionHasCookie(parsed)

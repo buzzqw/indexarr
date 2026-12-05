@@ -291,3 +291,52 @@ func TestRateLimitProblemHasPerSourceAction(t *testing.T) {
 		t.Error("the rate action is not a CSRF-protected POST")
 	}
 }
+
+// TestNonLatinChoiceIsVisibleAndSaved covers the per-indexer choice for titles
+// in another script: the field is on the form with its help, the automatic
+// option says what it does for this site, and "always skip" survives a save.
+func TestNonLatinChoiceIsVisibleAndSaved(t *testing.T) {
+	env := newNativeEnv(t)
+	id := createTestNativeIndexer(t, env, "Script Target", "script-target")
+	editPath := "/indexers/" + strconv.FormatInt(id, 10) + "/edit"
+
+	body := get(t, env.handler, editPath).Body.String()
+	for _, want := range []string{`name="non_latin"`, `value="skip"`, `value="send"`, "Titles in other scripts", "Automatic (international site: sends them)"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("indexer form missing %q", want)
+		}
+	}
+	token, cookie := csrfFrom(t, env.handler, editPath)
+	values := url.Values{
+		"csrf":            {token},
+		"definition_id":   {"test-native"},
+		"name":            {"Script Target"},
+		"slug":            {"script-target"},
+		"protocol":        {"usenet"},
+		"priority":        {"25"},
+		"enabled":         {"on"},
+		"url":             {env.apiURL},
+		"categories":      {"5000"},
+		"setting_apikey":  {"synthetic-secret"},
+		"setting_flavour": {"a"},
+		"non_latin":       {"skip"},
+	}
+	recorder := postForm(t, env.handler, "/indexers/"+strconv.FormatInt(id, 10), values, cookie)
+	if recorder.Code != http.StatusSeeOther {
+		t.Fatalf("save status = %d: %s", recorder.Code, recorder.Body.String())
+	}
+	stored, err := env.store.GetIndexer(context.Background(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stored.NonLatin != "skip" {
+		t.Fatalf("non-latin choice = %q, want skip", stored.NonLatin)
+	}
+	if !strings.Contains(get(t, env.handler, editPath).Body.String(), `<option value="skip" selected>`) {
+		t.Error("the saved choice is not selected in the form")
+	}
+	italian := get(t, env.handler, editPath+"?lang=it").Body.String()
+	if !strings.Contains(italian, "Titoli in altri alfabeti") {
+		t.Error("the field is not translated")
+	}
+}

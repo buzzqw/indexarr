@@ -99,7 +99,10 @@ type Input struct {
 	// RequestTimeoutSeconds overrides the global fetch timeout when positive.
 	// Nil leaves it unchanged on update; zero uses the global timeout.
 	RequestTimeoutSeconds *int
-	Settings              map[string]string
+	// NonLatin is the choice for queries in another script ("", "send",
+	// "skip"). Nil leaves it unchanged on update.
+	NonLatin *string
+	Settings map[string]string
 	// AllowPendingCookie lets the create/update form store an indexer before
 	// the browser-cookie import has supplied the required `cookie` secret.
 	// Only the cookie key is exempted; every other required setting is still
@@ -238,6 +241,7 @@ func (s *Service) Create(ctx context.Context, in Input) (store.Indexer, error) {
 		Tags:                      joinTags(in.Tags),
 		IntervalSeconds:           interval,
 		RequestTimeoutSeconds:     timeout,
+		NonLatin:                  nonLatinInput(in.NonLatin),
 		ProxyID:                   criteria.proxyID,
 		QueryLimit:                criteria.queryLimit,
 		GrabLimit:                 criteria.grabLimit,
@@ -333,6 +337,9 @@ func (s *Service) Update(ctx context.Context, id int64, in Input) (store.Indexer
 			return store.Indexer{}, err
 		}
 		current.RequestTimeoutSeconds = timeout
+	}
+	if in.NonLatin != nil {
+		current.NonLatin = store.NormalizeNonLatin(*in.NonLatin)
 	}
 	if in.Enabled != nil {
 		current.Enabled = *in.Enabled
@@ -929,4 +936,11 @@ func validProtocol(protocol string) bool {
 func isUniqueError(err error) bool {
 	text := strings.ToLower(err.Error())
 	return strings.Contains(text, "unique constraint") || strings.Contains(text, "constraint failed: indexers.slug")
+}
+
+func nonLatinInput(value *string) string {
+	if value == nil {
+		return store.NonLatinAuto
+	}
+	return store.NormalizeNonLatin(*value)
 }

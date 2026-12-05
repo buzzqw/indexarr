@@ -753,6 +753,32 @@ func (s *Store) migrate() error {
 		"normalized release titles", backfillNormTitles); err != nil {
 		return err
 	}
+	// Migration 34 keeps the infohash backfill away from a source that keeps
+	// failing for reasons other than a dead page. It is separate from the
+	// download quarantine: a grab asked by an app must still try the link.
+	if err := s.applyMigration(context.Background(), indexarr2EnrichBackoffVersion,
+		"infohash backfill backoff", func(tx *sql.Tx) error {
+			for _, statement := range []string{
+				`ALTER TABLE release_sources ADD COLUMN enrich_failures INTEGER NOT NULL DEFAULT 0`,
+				`ALTER TABLE release_sources ADD COLUMN enrich_retry_at INTEGER NOT NULL DEFAULT 0`,
+			} {
+				if _, err := tx.Exec(statement); err != nil {
+					return err
+				}
+			}
+			return nil
+		}); err != nil {
+		return err
+	}
+	// Migration 35 adds the per-indexer choice for queries in another
+	// script; the empty default follows the site's language.
+	if err := s.applyMigration(context.Background(), indexarr2NonLatinVersion,
+		"non-latin query choice", func(tx *sql.Tx) error {
+			_, err := tx.Exec(`ALTER TABLE indexers ADD COLUMN non_latin TEXT NOT NULL DEFAULT ''`)
+			return err
+		}); err != nil {
+		return err
+	}
 	// These indexes depend on columns added by ensureReleaseColumns, and the
 	// release table may have been rebuilt by migration 3, so they are created
 	// after the numbered migrations.

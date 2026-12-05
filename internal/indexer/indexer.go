@@ -452,8 +452,10 @@ func (m *Manager) StartSessionSweeper(ctx context.Context) {
 			sweepCtx, cancel := context.WithTimeout(ctx, sessionSweepTimeout)
 			closed := m.SweepSessions(sweepCtx)
 			cancel()
+			// Routine housekeeping: 44 lines a day at info level told the
+			// operator nothing. Orphans below stay at info, they mean a leak.
 			if closed > 0 && m.logger != nil {
-				m.logger.Info("closed idle FlareSolverr sessions", "browsers", closed)
+				m.logger.Debug("closed idle FlareSolverr sessions", "browsers", closed)
 			}
 			orphans := m.reconcileOnce(ctx)
 			if orphans > 0 && m.logger != nil {
