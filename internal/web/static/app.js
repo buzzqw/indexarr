@@ -540,6 +540,24 @@ if ("serviceWorker" in navigator) {
   // normally to /releases.
   const liveForm = document.querySelector("[data-live-search]");
   const liveResults = document.getElementById("releases-results");
+  // The help line of each search field only shows while the field is in use:
+  // link it to its control so a screen reader still reads it at any time.
+  if (liveForm) {
+    liveForm.querySelectorAll(".field > .help").forEach((help, index) => {
+      const control = help.parentElement.querySelector("input:not([type=hidden]), select, textarea");
+      if (!control) {
+        return;
+      }
+      if (!help.id) {
+        help.id = "search-help-" + index;
+      }
+      const ids = (control.getAttribute("aria-describedby") || "").split(/\s+/).filter(Boolean);
+      if (!ids.includes(help.id)) {
+        ids.push(help.id);
+        control.setAttribute("aria-describedby", ids.join(" "));
+      }
+    });
+  }
   if (liveForm && liveResults) {
     let timer = 0;
     let controller = null;

@@ -861,6 +861,117 @@ button.chip:hover, button.chip:focus-visible { color: var(--accent); border-colo
 }
 .unified-search [hidden] { display: none !important; }
 
+/* A calmer search form. The head puts the title and the source switch on one
+   line, with only the note of the chosen source beside it; the general notes
+   sit together at the bottom of the form. The search button lives next to the
+   query box instead of under every filter. */
+.unified-search .search-head-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem 1.2rem;
+}
+.unified-search .search-head-row h2 { margin: 0; }
+.unified-search .search-head-row .search-source {
+  flex: 1 1 420px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+.unified-search .search-head-row .search-source legend {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+.unified-search .query-bar {
+  display: flex;
+  gap: 0.5rem;
+  align-items: stretch;
+}
+.unified-search .query-bar > input { flex: 1 1 auto; min-width: 0; }
+.unified-search .query-bar > .actions-field {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 0.5rem;
+  padding: 0;
+}
+.unified-search .query-options { align-items: center; }
+.unified-search .query-options .search-syntax { flex-basis: auto; }
+.unified-search .query-options .search-syntax[open] { flex-basis: 100%; }
+.unified-search .search-notes {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding-top: 0.6rem;
+  border-top: 1px solid var(--border);
+}
+/* The help line of a field shows while the field is in use: the same text is
+   the field's tooltip and its accessible description (app.js links it), so
+   nothing is lost, but a resting form no longer has a grey paragraph under
+   every box with rows of uneven height. The line floats over what is below
+   instead of pushing it down, so the layout never jumps. */
+.unified-search .field { position: relative; }
+.unified-search .field > .help { display: none; }
+.unified-search .field:focus-within > .help {
+  display: block;
+  position: absolute;
+  top: 100%;
+  left: 0;
+  z-index: 30;
+  width: max(100%, 15rem);
+  max-width: 26rem;
+  margin-top: 0.3rem;
+  padding: 0.5rem 0.65rem;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--accent);
+  border-radius: 8px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.14);
+  font-size: 0.8rem;
+  line-height: 1.4;
+}
+.unified-search .search-sort:focus-within > .help,
+.unified-search .search-mode:focus-within > .help,
+.unified-search .search-idx:focus-within > .help,
+.unified-search .filter-checks > .field:last-child:focus-within > .help {
+  left: auto;
+  right: 0;
+}
+/* The live search keeps the query and the search type on the first row, like
+   the catalogue keeps the query and the order; year and page size are filters. */
+.search-grid > .search-mode { grid-column: span 2; }
+/* With the help lines out of the resting layout, the boxes of a filter row
+   line up on their bottom edge even when a label takes two lines. */
+.unified-search .filter-advanced-body { align-items: end; }
+.unified-search .filter-advanced-body > .help,
+.unified-search .filter-advanced-body > .filter-checks { align-self: start; }
+/* A selected indexer reads as chosen, not as a disabled grey row. */
+.search-grid select[multiple] option:checked {
+  background: color-mix(in srgb, var(--accent) 16%, var(--surface)) linear-gradient(0deg, color-mix(in srgb, var(--accent) 16%, var(--surface)) 0 0);
+  color: var(--text);
+}
+/* Saved searches, the save box and the export buttons share one bar. */
+.releases-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem 1.4rem;
+  margin: 0.9rem 0;
+}
+.releases-toolbar > * { margin: 0 !important; }
+.releases-toolbar .export-actions { margin-left: auto !important; }
+@media (max-width: 600px) {
+  .unified-search .query-bar { flex-wrap: wrap; }
+  .unified-search .query-bar > .actions-field { width: 100%; }
+  .releases-toolbar .export-actions { margin-left: 0 !important; }
+}
+
 /* Four columns before the phone layout: the query takes a row, the rest
    pairs up. */
 @media (max-width: 1100px) {
@@ -868,8 +979,8 @@ button.chip:hover, button.chip:focus-visible { color: var(--accent); border-colo
   .search-grid > .search-q,
   .search-grid > .search-idx { grid-column: 1 / -1; }
   .search-grid > .search-sort,
-  .search-grid > .search-cat { grid-column: span 2; }
   .search-grid > .search-mode,
+  .search-grid > .search-cat { grid-column: span 2; }
   .search-grid > .search-limit,
   .search-grid > .search-year { grid-column: span 1; }
 }
@@ -877,9 +988,9 @@ button.chip:hover, button.chip:focus-visible { color: var(--accent); border-colo
   .search-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .search-grid > .search-q,
   .search-grid > .search-sort,
+  .search-grid > .search-mode,
   .search-grid > .search-cat,
   .search-grid > .search-idx { grid-column: 1 / -1; }
-  .search-grid > .search-mode,
   .search-grid > .search-limit,
   .search-grid > .search-year { grid-column: span 1; }
 }

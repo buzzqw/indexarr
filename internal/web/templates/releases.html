@@ -9,24 +9,30 @@
 <form class="filters search-grid unified-search" id="release-search" method="post" action="/releases/search" data-live-search role="search" aria-labelledby="release-search-heading">
   <input type="hidden" name="csrf" value="{{.CSRF}}">
   <div class="field filters-head">
-    <h2 id="release-search-heading">{{T "releases.searchTitle"}}</h2>
-    <p class="help">{{T "releases.searchIntro"}}</p>
-    <fieldset class="search-source">
-      <legend>{{T "releases.searchSource"}}</legend>
-      <div class="source-switch">
-        <label class="source-option" title="{{T "releases.catalogIntro"}}"><input type="radio" name="source" value="catalog"{{if ne .SearchSource "live"}} checked{{end}}> <span>{{T "releases.catalogTitle"}}</span></label>
-        <label class="source-option" title="{{T "releases.liveIntro"}}"><input type="radio" name="source" value="live"{{if eq .SearchSource "live"}} checked{{end}}> <span>{{T "releases.liveTitle"}}</span></label>
-      </div>
-      <div class="source-notes">
-        <p class="help">{{T "releases.searchSourceHelp"}}</p>
-        <p class="help catalog-only">{{T "releases.catalogIntro"}}</p>
-        <p class="help live-only">{{T "releases.liveIntro"}}</p>
-      </div>
-    </fieldset>
+    <div class="search-head-row">
+      <h2 id="release-search-heading">{{T "releases.searchTitle"}}</h2>
+      <fieldset class="search-source">
+        <legend>{{T "releases.searchSource"}}</legend>
+        <div class="source-switch">
+          <label class="source-option" title="{{T "releases.catalogIntro"}}"><input type="radio" name="source" value="catalog"{{if ne .SearchSource "live"}} checked{{end}}> <span>{{T "releases.catalogTitle"}}</span></label>
+          <label class="source-option" title="{{T "releases.liveIntro"}}"><input type="radio" name="source" value="live"{{if eq .SearchSource "live"}} checked{{end}}> <span>{{T "releases.liveTitle"}}</span></label>
+        </div>
+        <div class="source-notes">
+          <p class="help catalog-only">{{T "releases.catalogIntro"}}</p>
+          <p class="help live-only">{{T "releases.liveIntro"}}</p>
+        </div>
+      </fieldset>
+    </div>
   </div>
   <div class="field grow search-q">
     <label for="q">{{T "releases.searchLabel"}}</label>
-    <input id="q" name="q" type="search" value="{{.Query}}" placeholder="{{T "releases.searchPlaceholder"}}" autocomplete="off" spellcheck="false" title="{{T "releases.queryHelp"}}" aria-keyshortcuts="/">
+    <div class="query-bar">
+      <input id="q" name="q" type="search" value="{{.Query}}" placeholder="{{T "releases.searchPlaceholder"}}" autocomplete="off" spellcheck="false" title="{{T "releases.queryHelp"}}" aria-keyshortcuts="/">
+      <div class="actions-field">
+        <button class="btn primary" type="submit" title="{{T "releases.searchSubmitHelp"}}">{{T "releases.searchSubmit"}}</button>
+        <a class="btn" href="/releases" title="{{T "releases.resetTip"}}">{{T "common.reset"}}</a>
+      </div>
+    </div>
     <p class="help">{{T "releases.queryHelp"}}</p>
     <div class="catalog-only">
       <div class="query-options">
@@ -38,7 +44,6 @@
         <input id="files" name="files" type="checkbox" value="1"{{if .FilesOnly}} checked{{end}}>
         {{T "releases.filesSearch"}}
       </label>
-      </div>
       <details class="search-syntax">
         <summary title="{{T "releases.syntaxTip"}}">{{T "releases.syntaxSummary"}}</summary>
       <p class="help">
@@ -47,7 +52,8 @@
         {{T "releases.searchHelpPattern"}} <code>{{T "releases.examplePattern"}}</code>.
         {{T "releases.filesSearchHelp"}}
       </p>
-    </details>
+      </details>
+      </div>
     </div>
   </div>
   <div class="field catalog-only search-sort">
@@ -74,20 +80,6 @@
     </select>
     <p class="help">{{T "releases.liveModeHelp"}}</p>
   </div>
-  <div class="field small live-only search-limit">
-    <label for="live_limit">{{T "releases.liveLimit"}}</label>
-    <select id="live_limit" name="live_limit" title="{{T "releases.liveLimitTip"}}">
-      <option value="50"{{if eq .LiveForm.Limit 50}} selected{{end}}>50</option>
-      <option value="100"{{if eq .LiveForm.Limit 100}} selected{{end}}>100</option>
-      <option value="200"{{if eq .LiveForm.Limit 200}} selected{{end}}>200</option>
-    </select>
-    <p class="help">{{T "releases.liveLimitHelp"}}</p>
-  </div>
-  <div class="field small live-only search-year">
-    <label for="year">{{T "releases.liveYear"}}</label>
-    <input id="year" name="year" type="number" min="0" value="{{if .LiveForm.Year}}{{.LiveForm.Year}}{{end}}" title="{{T "releases.liveYearHelp"}}">
-    <p class="help">{{T "releases.liveYearHelp"}}</p>
-  </div>
   <div class="field search-cat">
     <label for="cat">{{T "releases.category"}}</label>
     <select id="cat" name="cat" title="{{T "releases.liveCategoryHelp"}}">
@@ -110,7 +102,12 @@
   </div>
   <div class="filter-advanced live-only" id="release-live-advanced">
     <div class="filter-advanced-head"><span>{{T "releases.filters"}}</span></div>
-    <div class="filter-advanced-body">
+    <div class="filter-advanced-body seven">
+      <div class="field small search-year">
+        <label for="year">{{T "releases.liveYear"}}</label>
+        <input id="year" name="year" type="number" min="0" value="{{if .LiveForm.Year}}{{.LiveForm.Year}}{{end}}" title="{{T "releases.liveYearHelp"}}">
+        <p class="help">{{T "releases.liveYearHelp"}}</p>
+      </div>
       <div class="field small">
         <label for="live_season">{{T "idx.try.season"}}</label>
         <input id="live_season" name="live_season" type="number" min="0" value="{{if .LiveForm.Season}}{{.LiveForm.Season}}{{end}}" title="{{T "releases.liveSeasonHelp"}}">
@@ -120,6 +117,15 @@
         <label for="live_episode">{{T "idx.try.episode"}}</label>
         <input id="live_episode" name="episode" type="number" min="0" value="{{if .LiveForm.Episode}}{{.LiveForm.Episode}}{{end}}" title="{{T "releases.liveEpisodeHelp"}}">
         <p class="help">{{T "releases.liveEpisodeHelp"}}</p>
+      </div>
+      <div class="field small search-limit">
+        <label for="live_limit">{{T "releases.liveLimit"}}</label>
+        <select id="live_limit" name="live_limit" title="{{T "releases.liveLimitTip"}}">
+          <option value="50"{{if eq .LiveForm.Limit 50}} selected{{end}}>50</option>
+          <option value="100"{{if eq .LiveForm.Limit 100}} selected{{end}}>100</option>
+          <option value="200"{{if eq .LiveForm.Limit 200}} selected{{end}}>200</option>
+        </select>
+        <p class="help">{{T "releases.liveLimitHelp"}}</p>
       </div>
       <div class="field">
         <label for="live_imdbid">{{T "idx.try.imdb"}}</label>
@@ -230,11 +236,11 @@
     </div>
     </div>
   </div>
-  <div class="field actions-field">
-    <button class="btn primary" type="submit" title="{{T "releases.searchSubmitHelp"}}">{{T "releases.searchSubmit"}}</button>
-    <a class="btn" href="/releases">{{T "common.reset"}}</a>
+  <div class="search-notes">
+    <p class="help">{{T "releases.searchIntro"}} {{T "releases.fieldHelpHint"}}</p>
+    <p class="help">{{T "releases.searchSourceHelp"}}</p>
+    <p class="help live-only live-search-footer">{{T "releases.liveFooter"}}</p>
   </div>
-  <p class="help live-only live-search-footer">{{T "releases.liveFooter"}}</p>
 </form>
 
 {{if .LivePerformed}}
@@ -280,6 +286,7 @@
 </section>
 {{end}}
 {{if .LiveError}}<p class="flash err" role="alert">{{.LiveError}}</p>{{end}}
+<div class="releases-toolbar">
 {{if .SavedSearches}}
 <div class="saved-searches" aria-label="{{T "releases.savedSearches"}}">
   <span class="muted">{{T "releases.saved"}}</span>
@@ -307,6 +314,7 @@
   <span class="muted">{{T "export.help"}}</span>
   <a class="btn small" href="{{.ExportURLCSV}}" download title="{{T "export.csvTip"}}">{{T "export.csv"}}</a>
   <a class="btn small" href="{{.ExportURLJSON}}" download title="{{T "export.jsonTip"}}">{{T "export.json"}}</a>
+</div>
 </div>
 
 <div id="releases-results" aria-busy="false">
