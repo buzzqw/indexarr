@@ -190,6 +190,11 @@ make ui-smoke  # UI smoke test
 make ci        # local CI, log in ci-logs/<commit>.log
 ```
 
+The tools that check a build from the outside are in [`test/`](test/README.md):
+`test/smoke.sh` for the running instance, `test/ab/firstpage_ab.py` for the
+first-page A/B against a baseline commit, `test/docker/docker-test.sh` for the
+Docker image.
+
 The definitions CLI is `indexarr-def` (`validate`, `check-fixtures`,
 `convert-cardigann`, `fmt`, `fingerprint`, `schema`). pprof, the complete
 command list and the package structure:

@@ -1,0 +1,20 @@
+# First-page A/B queries: one per line, "#" starts a comment.
+# Twelve titles the apps searched most in the two weeks to 2026-12-05, then
+# four that must stay empty on both builds (the old A/B used 12 + 4 too).
+Marshals
+9-1-1
+Grey's Anatomy
+FBI: International
+FBI
+New Tricks
+Elsbeth
+The Lord of the Rings The Rings of Power
+Reacher
+Only Murders in the Building
+The Last of Us
+Star Trek: Strange New Worlds
+# Expected empty
+zzqx indexarr nothing here
+qwxv 9999 nonexistent
+xkcd zzzz plokk
+nessunrisultato abc123xyz
