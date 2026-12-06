@@ -113,8 +113,32 @@ type releasesPage struct {
 	SourceQuality       string
 	Language            string
 	AdvancedFilterCount int
-	SavedSearches       []store.SavedSearch
-	CurrentQuery        string
+	// MoreFilterCount counts what is set inside the closed "Filters and
+	// options" panel (advanced filters, category, a choice of indexers), so
+	// its summary says whether something hides results.
+	MoreFilterCount int
+	// SearchMoreOpen opens that panel when something in it is set.
+	SearchMoreOpen bool
+	// View is "titles" (one group per title, the best copy first) or
+	// "releases" (the flat, paged list). Grouped is true for the title view.
+	View        string
+	ViewChosen  string
+	Grouped     bool
+	Groups      []releaseGroup
+	GroupCounts map[string]int
+	// GroupedFrom is how many releases the title view grouped, out of
+	// GroupedTotal matching ones.
+	GroupedFrom    int
+	GroupedTotal   int64
+	GroupedPartial bool
+	// ViewTitlesURL and ViewReleasesURL keep the current search and switch
+	// the view.
+	ViewTitlesURL   string
+	ViewReleasesURL string
+	// HasClient makes Send the main action of a row.
+	HasClient     bool
+	SavedSearches []store.SavedSearch
+	CurrentQuery  string
 	// SearchSource is "catalog" or "live": the single search form above the
 	// results uses one radio to choose where the query goes.
 	SearchSource string
@@ -351,6 +375,41 @@ func (s *Server) releasesData(r *http.Request) (releasesPage, error) {
 	}
 	data.LiveForm = liveSearchForm{Mode: "search"}
 	data.LiveIndexers = liveIndexerOptions(indexers, indexerIDs, true)
+	data.MoreFilterCount = advancedFilterCount
+	if category != "" {
+		data.MoreFilterCount++
+	}
+	if chosen := len(indexerIDs); chosen > 0 && chosen < len(data.LiveIndexers) {
+		data.MoreFilterCount++
+	}
+	data.SearchMoreOpen = data.MoreFilterCount > 0
+	// The title view is the default once there is something to look for: a
+	// list of thousands of rows reads better as titles with their best copy.
+	data.View = choiceValue(query.Get("view"), "titles", "releases")
+	data.ViewChosen = data.View
+	if data.View == "" {
+		data.View = "releases"
+		if searchQuery != "" {
+			data.View = "titles"
+		}
+	}
+	data.Grouped = data.View == "titles"
+	for view, target := range map[string]*string{"titles": &data.ViewTitlesURL, "releases": &data.ViewReleasesURL} {
+		values := url.Values{}
+		for key, list := range current {
+			values[key] = append([]string(nil), list...)
+		}
+		values.Set("view", view)
+		*target = "/releases?" + values.Encode()
+	}
+	if clients, err := s.store.ListDownloadClients(r.Context()); err == nil {
+		for _, client := range clients {
+			if client.Enabled {
+				data.HasClient = true
+				break
+			}
+		}
+	}
 	if parseErr != nil {
 		data.InvalidRegex = parseErr.Error()
 		data.Pager = newPager(r, "/releases", 0, releasesPerPage, 0)
@@ -381,6 +440,10 @@ func (s *Server) releasesData(r *http.Request) (releasesPage, error) {
 	if category != "" {
 		filter.Categories = []string{category}
 	}
+	if data.Grouped {
+		filter.Limit = groupedLimit
+		filter.Offset = 0
+	}
 	releases, total, err := s.store.SearchReleases(r.Context(), filter)
 	if err != nil {
 		return data, err
@@ -395,6 +458,13 @@ func (s *Server) releasesData(r *http.Request) (releasesPage, error) {
 	data.Releases = releases
 	data.Filter = filter
 	data.Pager = newPager(r, "/releases", total, releasesPerPage, filter.Offset)
+	if data.Grouped {
+		data.Groups = groupReleases(releases)
+		data.GroupCounts = groupKindCounts(data.Groups)
+		data.GroupedFrom = len(releases)
+		data.GroupedTotal = total
+		data.GroupedPartial = total > int64(len(releases))
+	}
 	data.ReturnURL = "/releases"
 	if data.CurrentQuery != "" {
 		data.ReturnURL += "?" + data.CurrentQuery

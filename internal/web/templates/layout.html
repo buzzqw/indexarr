@@ -37,7 +37,7 @@
         </button>
       </div>
 
-      <form class="global-search" role="search" action="/releases" method="get">
+      <form class="global-search" role="search" action="/releases" method="get"{{if eq .Section "releases"}} hidden{{end}}>
         <label class="sr-only" for="global-search">{{T "shell.searchLabel"}}</label>
         <input id="global-search" name="q" type="search" autocomplete="off" placeholder="{{T "shell.searchPlaceholder"}}" aria-keyshortcuts="/">
         <button class="btn small" type="submit">{{T "shell.searchButton"}}</button>

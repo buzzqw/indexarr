@@ -6,8 +6,9 @@
   </div>
 </section>
 
-<form class="filters search-grid unified-search" id="release-search" method="post" action="/releases/search" data-live-search role="search" aria-labelledby="release-search-heading">
+<form class="filters search-grid unified-search" id="release-search" method="post" action="/releases/search" data-live-search data-live-asking="{{T "releases.liveAsking"}}" data-live-done="{{T "releases.liveDone"}}" data-live-failed="{{T "releases.liveBgFailed"}}" data-clear-filter="{{T "releases.clearFilter"}}" role="search" aria-labelledby="release-search-heading">
   <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <input type="hidden" name="view" value="{{.ViewChosen}}" data-view-input>
   <div class="field filters-head">
     <div class="search-head-row">
       <h2 id="release-search-heading">{{T "releases.searchTitle"}}</h2>
@@ -80,6 +81,10 @@
     </select>
     <p class="help">{{T "releases.liveModeHelp"}}</p>
   </div>
+  <div class="active-filters" data-active-filters aria-live="polite"></div>
+  <details class="search-more" id="release-search-more"{{if or .SearchMoreOpen (eq .SearchSource "live")}} open{{end}}>
+    <summary title="{{T "releases.moreTip"}}">{{T "releases.more"}}{{if gt .MoreFilterCount 0}} <span class="chip" data-more-count>{{if eq .MoreFilterCount 1}}{{T "releases.activeFilter"}}{{else}}{{T "releases.activeFilters" .MoreFilterCount}}{{end}}</span>{{end}}</summary>
+    <div class="search-grid search-more-body">
   <div class="field search-cat">
     <label for="cat">{{T "releases.category"}}</label>
     <select id="cat" name="cat" title="{{T "releases.liveCategoryHelp"}}">
@@ -200,6 +205,10 @@
       <datalist id="language-suggestions">
         {{range languages}}<option value="{{.}}"></option>{{end}}
       </datalist>
+      <div class="quick-picks" role="group" aria-label="{{T "releases.languagePicks"}}">
+        <button class="btn small" type="button" data-lang-pick="ita" title="{{T "releases.languagePickTip" (T "releases.langItalian")}}">{{T "releases.langItalian"}}</button>
+        <button class="btn small" type="button" data-lang-pick="eng" title="{{T "releases.languagePickTip" (T "releases.langEnglish")}}">{{T "releases.langEnglish"}}</button>
+      </div>
       <p class="help">{{T "releases.languageHelp"}}</p>
     </div>
     <div class="field small">
@@ -241,6 +250,8 @@
     <p class="help">{{T "releases.searchSourceHelp"}}</p>
     <p class="help live-only live-search-footer">{{T "releases.liveFooter"}}</p>
   </div>
+    </div>
+  </details>
 </form>
 
 {{if .LivePerformed}}
@@ -286,6 +297,10 @@
 </section>
 {{end}}
 {{if .LiveError}}<p class="flash err" role="alert">{{.LiveError}}</p>{{end}}
+<p class="muted live-bg-status" id="live-bg-status" role="status" aria-live="polite" hidden></p>
+<div id="releases-results" aria-busy="false">
+  {{template "releases_results" .}}
+</div>
 <div class="releases-toolbar">
 {{if .SavedSearches}}
 <div class="saved-searches" aria-label="{{T "releases.savedSearches"}}">
@@ -317,7 +332,4 @@
 </div>
 </div>
 
-<div id="releases-results" aria-busy="false">
-  {{template "releases_results" .}}
-</div>
 {{end}}

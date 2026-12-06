@@ -6,6 +6,23 @@
   {{if .InvalidRegex}}{{T "releases.noResults"}}{{else}}{{T "releases.found" .Pager.Total}}{{end}}
 </p>
 
+{{if not .LivePerformed}}
+<div class="results-head">
+  <div class="view-switch" role="group" aria-label="{{T "releases.viewLabel"}}">
+    <a class="btn small{{if .Grouped}} active{{end}}" href="{{.ViewTitlesURL}}" data-view="titles" aria-current="{{if .Grouped}}true{{else}}false{{end}}" title="{{T "releases.viewTitlesTip"}}">{{T "releases.viewTitles"}}</a>
+    <a class="btn small{{if not .Grouped}} active{{end}}" href="{{.ViewReleasesURL}}" data-view="releases" aria-current="{{if .Grouped}}false{{else}}true{{end}}" title="{{T "releases.viewReleasesTip"}}">{{T "releases.viewReleases"}}</a>
+  </div>
+  {{if .Grouped}}{{if .Groups}}
+  <div class="kind-switch" role="group" aria-label="{{T "releases.kindLabel"}}">
+    <button class="btn small" type="button" data-kind-pick="all" aria-pressed="true" title="{{T "releases.kind.allTip"}}">{{T "releases.kind.all"}} <span class="n">{{index .GroupCounts "all"}}</span></button>
+    {{with index .GroupCounts "movie"}}<button class="btn small" type="button" data-kind-pick="movie" aria-pressed="false" title="{{T "releases.kind.movieOnlyTip"}}">{{T "releases.kind.moviePlural"}} <span class="n">{{.}}</span></button>{{end}}
+    {{with index .GroupCounts "series"}}<button class="btn small" type="button" data-kind-pick="series" aria-pressed="false" title="{{T "releases.kind.seriesOnlyTip"}}">{{T "releases.kind.seriesPlural"}} <span class="n">{{.}}</span></button>{{end}}
+    {{with index .GroupCounts "other"}}<button class="btn small" type="button" data-kind-pick="other" aria-pressed="false" title="{{T "releases.kind.otherOnlyTip"}}">{{T "releases.kind.otherPlural"}} <span class="n">{{.}}</span></button>{{end}}
+  </div>
+  <p class="muted grouped-note">{{T "releases.groupedSummary" (len .Groups) .GroupedFrom}}{{if .GroupedPartial}} {{T "releases.groupedPartial" .GroupedTotal}}{{end}}</p>
+  {{end}}{{end}}
+</div>
+{{end}}
 <div class="results-filter">
   <label for="release-results-filter">{{T "releases.filterResults"}}</label>
   <input id="release-results-filter" type="search" placeholder="{{T "releases.filterResultsPlaceholder"}}" autocomplete="off" title="{{T "releases.filterResultsHelp"}}" data-results-filter>
@@ -46,32 +63,27 @@
           </tr>
         </thead>
         <tbody>
-          {{range .Releases}}
-          <tr>
-            <td class="check" data-column="check"><input type="checkbox" name="ids" value="{{.ID}}" data-bulk-check{{with magnetFor .}} data-magnet="{{.}}"{{end}} aria-label="{{T "releases.selectRelease" .Title}}"></td>
-            <td class="release-title" data-column="title">
-              <a class="release-title-link" href="/releases/{{.ID}}" title="{{.Title}}">{{.Title}}</a>{{if .Favorite}} <span class="chip" title="{{T "releases.favorite"}}">★</span>{{end}}{{if .DownloadedAt}} <span class="chip" title="{{T "releases.downloadedTip" (date .DownloadedAt)}}">{{T "releases.downloaded"}}</span>{{end}}{{if .HasTorrent}} <span class="chip">{{T "releases.torrent"}}</span>{{end}}{{with index $.Provenance .ID}}{{if .BestIndexerName}} <span class="badge soft" title="{{range $i, $name := .Names}}{{if $i}} · {{end}}{{$name}}{{end}}">{{.BestIndexerName}}{{if gt .Indexers 1}} +{{dec .Indexers}}{{end}}</span>{{end}}{{end}}
-              <span class="release-meta">{{T "releases.leechersInline" (numOrDash .Leechers)}} · {{if .Category}}{{catName .Category}}{{else}}—{{end}}</span>
-            </td>
-            <td class="nowrap" data-column="size">{{sizeOrDash .Size}}</td>
-            <td data-column="seeders">{{numOrDash .Seeders}}</td>
-            <td class="nowrap" data-column="published">{{if .PublishedAt.IsZero}}—{{else}}<span title="{{date .PublishedAt}}">{{ago .PublishedAt}}</span>{{end}}</td>
-            <td class="right release-actions-cell" data-column="actions">
-              <span class="release-actions">
-                {{if .HasTorrent}}<a class="btn small primary" href="/releases/{{.ID}}/torrent" title="{{T "releases.downloadTorrent"}}">{{T "releases.download"}}</a>
-                {{else if .Magnet}}<a class="btn small primary" href="{{safeURL .Magnet}}" title="{{T "releases.magnetLink"}}">{{T "releases.download"}}</a>
-                {{else if .Ed2k}}<a class="btn small primary" href="/releases/{{.ID}}/download" title="{{T "release.ed2k"}}">{{T "releases.download"}}</a>
-                {{else}}<span class="muted">—</span>{{end}}
-                <button class="btn small" type="submit" formaction="/releases/{{.ID}}/send" title="{{T "releases.sendTip"}}">{{T "releases.send"}}</button>
-                {{with magnetFor .}}<button class="btn small" type="button" data-copy="{{.}}" title="{{T "releases.copyMagnetTip"}}">{{T "release.copyMagnet"}}</button>{{end}}
-                {{if .Ed2k}}<button class="btn small" type="button" data-copy="{{.Ed2k}}" title="{{T "release.copyEd2kTip"}}">{{T "release.copyEd2k"}}</button>{{end}}
-                <a class="btn small" href="{{tmdbSearch .Title}}" target="_blank" rel="noopener noreferrer" title="{{T "releases.tmdbSearchTip"}}">{{T "release.tmdb"}}</a>
-                <a class="btn small" href="{{tvdbSearch .Title}}" target="_blank" rel="noopener noreferrer" title="{{T "releases.tvdbSearchTip"}}">{{T "release.tvdb"}}</a>
-              </span>
-            </td>
+          {{if .Grouped}}
+          {{range $gi, $g := .Groups}}
+        </tbody>
+        <tbody class="rgroup" data-kind="{{$g.Kind}}" data-group="{{$gi}}">
+          <tr class="rgroup-head">
+            <th colspan="6" scope="rowgroup">
+              <span class="rgroup-name">{{$g.Name}}{{if $g.Year}} ({{$g.Year}}){{end}}</span>
+              <span class="chip" title="{{T (printf "releases.kind.%sTip" $g.Kind)}}">{{T (printf "releases.kind.%s" $g.Kind)}}</span>
+              <span class="muted">{{if eq $g.Count 1}}{{T "releases.groupCopy"}}{{else}}{{T "releases.groupCopies" $g.Count}}{{end}}{{if $g.SeasonsText}} · {{T "releases.groupSeasons" $g.SeasonsText}}{{end}}</span>
+              {{if gt $g.Count 1}}<button class="btn small" type="button" data-group-toggle aria-expanded="false" title="{{T "releases.otherCopiesTip"}}">{{T "releases.otherCopies" (dec $g.Count)}}</button>{{end}}
+            </th>
           </tr>
+          {{range $ri, $r := $g.Rows}}{{template "release_row" (releaseRow $r $.Provenance (gt $ri 0) $gi $.HasClient)}}{{end}}
           {{else}}
           <tr><td colspan="6" class="empty" data-columns-empty>{{T "releases.empty"}}</td></tr>
+          {{end}}
+          {{else}}
+          {{range .Releases}}{{template "release_row" (releaseRow . $.Provenance false 0 $.HasClient)}}
+          {{else}}
+          <tr><td colspan="6" class="empty" data-columns-empty>{{T "releases.empty"}}</td></tr>
+          {{end}}
           {{end}}
         </tbody>
       </table>
@@ -93,7 +105,7 @@
   </section>
 </form>
 
-{{if or (not .LivePerformed) .LiveSince}}
+{{if and (not .Grouped) (or (not .LivePerformed) .LiveSince)}}
 <nav class="pagination" aria-label="{{T "releases.pagination"}}">
   {{if .Pager.Prev}}<a class="btn small" href="{{.Pager.Prev}}">{{T "releases.previous"}}</a>{{else}}<span class="btn small disabled">{{T "releases.previous"}}</span>{{end}}
   <span class="muted">{{T "releases.pageSummary" .Pager.Page .Pager.Pages .Pager.FirstItem .Pager.LastItem .Pager.Total}}</span>
@@ -101,3 +113,37 @@
 </nav>
 {{end}}
 {{end}}
+
+{{define "release_row"}}{{$row := .}}{{with .Release}}
+          <tr{{if $row.More}} hidden data-more{{end}}>
+            <td class="check" data-column="check"><input type="checkbox" name="ids" value="{{.ID}}" data-bulk-check{{with magnetFor .}} data-magnet="{{.}}"{{end}} aria-label="{{T "releases.selectRelease" .Title}}"></td>
+            <td class="release-title" data-column="title">
+              <a class="release-title-link" href="/releases/{{.ID}}" title="{{.Title}}">{{.Title}}</a>{{if .Favorite}} <span class="chip" title="{{T "releases.favorite"}}">★</span>{{end}}{{if .DownloadedAt}} <span class="chip" title="{{T "releases.downloadedTip" (date .DownloadedAt)}}">{{T "releases.downloaded"}}</span>{{end}}{{if .HasTorrent}} <span class="chip">{{T "releases.torrent"}}</span>{{end}}{{if $row.HasProv}}{{with $row.Prov}}{{if .BestIndexerName}} <span class="badge soft" title="{{range $i, $name := .Names}}{{if $i}} · {{end}}{{$name}}{{end}}">{{.BestIndexerName}}{{if gt .Indexers 1}} +{{dec .Indexers}}{{end}}</span>{{end}}{{end}}{{end}}
+              <span class="release-meta">{{T "releases.leechersInline" (numOrDash .Leechers)}} · {{if .Category}}{{catName .Category}}{{else}}—{{end}}</span>
+            </td>
+            <td class="nowrap" data-column="size">{{sizeOrDash .Size}}</td>
+            <td data-column="seeders">{{numOrDash .Seeders}}</td>
+            <td class="nowrap" data-column="published">{{if .PublishedAt.IsZero}}—{{else}}<span title="{{date .PublishedAt}}">{{ago .PublishedAt}}</span>{{end}}</td>
+            <td class="right release-actions-cell" data-column="actions">
+              <span class="release-actions">
+                {{if $row.HasClient}}<button class="btn small{{if $row.HasClient}} primary{{end}}" type="submit" formaction="/releases/{{.ID}}/send" title="{{T "releases.sendTip"}}">{{T "releases.send"}}</button>{{else}}{{if .HasTorrent}}<a class="btn small{{if not $row.HasClient}} primary{{end}}" href="/releases/{{.ID}}/torrent" title="{{T "releases.downloadTorrent"}}">{{T "releases.download"}}</a>
+                {{else if .Magnet}}<a class="btn small{{if not $row.HasClient}} primary{{end}}" href="{{safeURL .Magnet}}" title="{{T "releases.magnetLink"}}">{{T "releases.download"}}</a>
+                {{else if .Ed2k}}<a class="btn small{{if not $row.HasClient}} primary{{end}}" href="/releases/{{.ID}}/download" title="{{T "release.ed2k"}}">{{T "releases.download"}}</a>
+                {{else}}<span class="muted">—</span>{{end}}{{end}}
+                <details class="row-more">
+                  <summary class="btn small" title="{{T "releases.moreActionsTip"}}">{{T "releases.moreActions"}}</summary>
+                  <span class="row-more-menu">
+                  {{if $row.HasClient}}{{if .HasTorrent}}<a class="btn small{{if not $row.HasClient}} primary{{end}}" href="/releases/{{.ID}}/torrent" title="{{T "releases.downloadTorrent"}}">{{T "releases.download"}}</a>
+                {{else if .Magnet}}<a class="btn small{{if not $row.HasClient}} primary{{end}}" href="{{safeURL .Magnet}}" title="{{T "releases.magnetLink"}}">{{T "releases.download"}}</a>
+                {{else if .Ed2k}}<a class="btn small{{if not $row.HasClient}} primary{{end}}" href="/releases/{{.ID}}/download" title="{{T "release.ed2k"}}">{{T "releases.download"}}</a>
+                {{end}}{{else}}<button class="btn small{{if $row.HasClient}} primary{{end}}" type="submit" formaction="/releases/{{.ID}}/send" title="{{T "releases.sendTip"}}">{{T "releases.send"}}</button>{{end}}
+                  {{with magnetFor .}}<button class="btn small" type="button" data-copy="{{.}}" title="{{T "releases.copyMagnetTip"}}">{{T "release.copyMagnet"}}</button>{{end}}
+                  {{if .Ed2k}}<button class="btn small" type="button" data-copy="{{.Ed2k}}" title="{{T "release.copyEd2kTip"}}">{{T "release.copyEd2k"}}</button>{{end}}
+                  <a class="btn small" href="{{tmdbSearch .Title}}" target="_blank" rel="noopener noreferrer" title="{{T "releases.tmdbSearchTip"}}">{{T "release.tmdb"}}</a>
+                  <a class="btn small" href="{{tvdbSearch .Title}}" target="_blank" rel="noopener noreferrer" title="{{T "releases.tvdbSearchTip"}}">{{T "release.tvdb"}}</a>
+                  </span>
+                </details>
+              </span>
+            </td>
+          </tr>
+{{end}}{{end}}

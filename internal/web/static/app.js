@@ -504,7 +504,10 @@ if ("serviceWorker" in navigator) {
       let shown = 0;
       rows.forEach((row) => {
         const match = !needle || row.textContent.toLowerCase().includes(needle);
-        row.hidden = !match;
+        // In the title view the other copies of a title stay closed until its
+        // "Other copies" button opens them; a filter shows them when they match.
+        const closedCopy = row.hasAttribute("data-more") && !needle && !row.closest("tbody.open");
+        row.hidden = !match || closedCopy;
         if (match) {
           shown++;
         }
@@ -1205,4 +1208,213 @@ if ("serviceWorker" in navigator) {
 
   load();
   apply();
+})();
+
+// The releases page around the results: the title view (other copies, kind
+// buttons, view switch), the search of the indexers in the background, the
+// active filters shown under the query, and the language shortcuts.
+(() => {
+  const form = document.querySelector("[data-live-search]");
+  const results = document.getElementById("releases-results");
+  if (!form || !results) {
+    return;
+  }
+  const t = (key) => (form.dataset[key] || "");
+  const search = () => form.dispatchEvent(new Event("change"));
+  const catalogue = () => {
+    const source = form.querySelector('input[name="source"]:checked');
+    return !source || source.value === "catalog";
+  };
+
+  // Title view: "Other copies" opens the rows of one title; the kind buttons
+  // show one kind of title. Delegated, so they keep working after the
+  // results fragment is replaced.
+  let kind = "all";
+  const applyKind = () => {
+    results.querySelectorAll("tbody.rgroup").forEach((group) => {
+      group.hidden = kind !== "all" && group.dataset.kind !== kind;
+    });
+    results.querySelectorAll("[data-kind-pick]").forEach((button) => {
+      button.setAttribute("aria-pressed", button.dataset.kindPick === kind ? "true" : "false");
+    });
+  };
+  results.addEventListener("click", (event) => {
+    const toggle = event.target.closest("[data-group-toggle]");
+    if (toggle) {
+      const group = toggle.closest("tbody");
+      const open = !group.classList.contains("open");
+      group.classList.toggle("open", open);
+      group.querySelectorAll("tr[data-more]").forEach((row) => { row.hidden = !open; });
+      toggle.setAttribute("aria-expanded", open ? "true" : "false");
+      return;
+    }
+    const pick = event.target.closest("[data-kind-pick]");
+    if (pick) {
+      kind = pick.dataset.kindPick;
+      applyKind();
+      return;
+    }
+    const view = event.target.closest("a[data-view]");
+    if (view && catalogue()) {
+      const input = form.querySelector("[data-view-input]");
+      if (input) {
+        event.preventDefault();
+        input.value = view.dataset.view;
+        search();
+      }
+    }
+  });
+  new MutationObserver(() => {
+    if (!results.querySelector('[data-kind-pick="' + kind + '"]')) {
+      kind = "all";
+    }
+    applyKind();
+  }).observe(results, { childList: true });
+
+  // Background search of the indexers. The catalogue answers at once; when
+  // the search is sent (Enter or the button) the indexers are asked too, and
+  // the results are read again when they answer, with what they stored.
+  const status = document.getElementById("live-bg-status");
+  let liveRun = 0;
+  const askIndexers = () => {
+    const query = (form.querySelector("#q") || {}).value || "";
+    if (!status || !catalogue() || query.trim().length < 2) {
+      return;
+    }
+    const run = ++liveRun;
+    const body = new URLSearchParams(new FormData(form));
+    body.set("mode", "search");
+    status.hidden = false;
+    status.textContent = t("liveAsking");
+    fetch("/releases/live-refresh", {
+      method: "POST",
+      body,
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },
+    })
+      .then((response) => response.json())
+      .then((out) => {
+        if (run !== liveRun) {
+          return;
+        }
+        if (!out.ok) {
+          status.textContent = out.msg || t("liveFailed");
+          return;
+        }
+        status.textContent = t("liveDone")
+          .replace("{answered}", out.answered)
+          .replace("{asked}", out.asked)
+          .replace("{stored}", out.stored);
+        search();
+      })
+      .catch(() => {
+        if (run === liveRun) {
+          status.textContent = t("liveFailed");
+        }
+      });
+  };
+  form.addEventListener("submit", () => window.setTimeout(askIndexers, 0));
+  form.addEventListener("input", (event) => {
+    if (event.target && event.target.id === "q" && status && !status.hidden) {
+      liveRun++;
+      status.hidden = true;
+    }
+  });
+
+  // Active filters: what is set inside the closed "Filters and options"
+  // panel is listed under the query, each with a button that clears it.
+  const chips = form.querySelector("[data-active-filters]");
+  const more = form.querySelector(".search-more");
+  const renderChips = () => {
+    if (!chips || !more) {
+      return;
+    }
+    chips.textContent = "";
+    if (!catalogue()) {
+      return;
+    }
+    more.querySelectorAll(".catalog-only input, .catalog-only select, .search-cat select").forEach((control) => {
+      let text = "";
+      if (control.type === "checkbox") {
+        if (!control.checked) {
+          return;
+        }
+      } else if (control.tagName === "SELECT") {
+        if (!control.value || control.multiple) {
+          return;
+        }
+        text = control.options[control.selectedIndex].text.trim();
+      } else if (!control.value.trim()) {
+        return;
+      } else {
+        text = control.value.trim();
+      }
+      const label = form.querySelector('label[for="' + control.id + '"]');
+      const name = label ? label.textContent.trim() : control.name;
+      const chip = document.createElement("button");
+      chip.type = "button";
+      chip.className = "chip filter-chip";
+      chip.textContent = (text ? name + ": " + text : name) + " ×";
+      chip.title = t("clearFilter").replace("{name}", name);
+      chip.setAttribute("aria-label", chip.title);
+      chip.addEventListener("click", () => {
+        if (control.type === "checkbox") {
+          control.checked = false;
+        } else {
+          control.value = "";
+        }
+        if (control.id === "language") {
+          remember("");
+        }
+        renderChips();
+        search();
+      });
+      chips.appendChild(chip);
+    });
+  };
+  form.addEventListener("change", renderChips);
+  form.addEventListener("input", (event) => {
+    if (event.target && event.target.closest(".search-more")) {
+      renderChips();
+    }
+  });
+
+  // Language: the two shortcuts fill the field, and the last language used
+  // is offered again on the next visit (shown as an active filter).
+  const language = form.querySelector("#language");
+  const storeKey = "indexarr.releases.language";
+  const remember = (value) => {
+    try {
+      if (value) {
+        window.localStorage.setItem(storeKey, value);
+      } else {
+        window.localStorage.removeItem(storeKey);
+      }
+    } catch (_) {
+      // Without storage the choice simply lasts for this page.
+    }
+  };
+  if (language) {
+    form.querySelectorAll("[data-lang-pick]").forEach((button) => {
+      button.addEventListener("click", () => {
+        language.value = language.value.trim().toLowerCase() === button.dataset.langPick ? "" : button.dataset.langPick;
+        remember(language.value.trim());
+        renderChips();
+        search();
+      });
+    });
+    language.addEventListener("change", () => remember(language.value.trim()));
+    if (!window.location.search && !language.value) {
+      try {
+        const last = window.localStorage.getItem(storeKey);
+        if (last) {
+          language.value = last;
+          window.setTimeout(search, 0);
+        }
+      } catch (_) {
+        // Nothing remembered.
+      }
+    }
+  }
+  renderChips();
 })();

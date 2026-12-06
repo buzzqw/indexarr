@@ -155,6 +155,7 @@ var templateFuncMap = template.FuncMap{
 	"ago":        humanAgo,
 	"since":      humanSince,
 	"magnetFor":  magnetFor,
+	"releaseRow": newReleaseRow,
 	"catName":    categories.Name,
 	"catNameInt": func(id int) string { return categories.Name(strconv.Itoa(id)) },
 	"clientKind": downloadClientKindLabel,
@@ -775,6 +776,7 @@ func (s *Server) uiRoutes() *http.ServeMux {
 	ui.HandleFunc("GET /releases/results", s.releasesResults)
 	ui.HandleFunc("POST /releases/search", s.releasesSearch)
 	ui.HandleFunc("POST /releases/live", s.releasesLive)
+	ui.HandleFunc("POST /releases/live-refresh", s.releasesLiveRefresh)
 	ui.HandleFunc("POST /releases/bulk", s.releasesBulk)
 	ui.HandleFunc("GET /releases/export", s.releasesExport)
 	ui.HandleFunc("POST /releases/saved", s.savedSearchAdd)

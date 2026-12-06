@@ -2726,3 +2726,80 @@ tr.row-focus { outline: 2px solid var(--accent); outline-offset: -2px; }
     box-shadow: 0 1px 0 var(--border);
   }
 }
+
+/* Releases page: the query and the results first. Every other search control
+   lives in the "Filters and options" panel, closed unless something in it is
+   set; what is set is also listed under the query as removable chips. */
+.search-grid > .search-more,
+.search-grid > .active-filters { grid-column: 1 / -1; }
+.search-more {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-2);
+}
+.search-more > summary {
+  cursor: pointer;
+  padding: 0.6rem 0.9rem;
+  font-weight: 600;
+  font-size: 0.9rem;
+}
+.search-more[open] > summary { border-bottom: 1px solid var(--border); }
+.search-more > .search-more-body { padding: 0.9rem; }
+.active-filters { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.active-filters:empty { display: none; }
+.active-filters .filter-chip { cursor: pointer; border: 1px solid var(--border); }
+.quick-picks { display: flex; gap: 0.35rem; margin-top: 0.35rem; }
+/* The help line of a field with a placeholder shows while the field is
+   empty: once something is typed it stops covering the fields below. */
+.unified-search .field:has(input[placeholder]:not(:placeholder-shown)) > .help { display: none; }
+.live-bg-status { margin: 0.4rem 0; }
+/* Title view: the view switch, the kind buttons, one group per title. */
+.results-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; margin: 0.4rem 0 0.6rem; }
+.view-switch, .kind-switch { display: inline-flex; flex-wrap: wrap; gap: 0.35rem; }
+.view-switch .btn.active,
+.kind-switch .btn[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--accent) 14%, var(--surface));
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.grouped-note { flex-basis: 100%; margin: 0; }
+.releases-table tbody.rgroup { border-top: 2px solid var(--border); }
+.releases-table tr.rgroup-head > th {
+  text-align: left;
+  padding: 0.55rem 0.6rem 0.3rem;
+  background: var(--surface-2);
+  font-weight: 600;
+}
+.releases-table tr.rgroup-head .rgroup-name { margin-right: 0.4rem; }
+.releases-table tr.rgroup-head .btn { margin-left: 0.4rem; }
+/* One main action per row; the others open from "More". */
+.row-more { display: inline-block; position: relative; }
+.row-more > summary { list-style: none; }
+.row-more > summary::-webkit-details-marker { display: none; }
+.row-more[open] > .row-more-menu {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 0.25rem);
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.3rem;
+  min-width: 11rem;
+  padding: 0.45rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.14);
+}
+.row-more-menu > .btn { text-align: left; }
+/* The group heading is a title, not a column label. */
+.releases-table tr.rgroup-head > th {
+  text-transform: none;
+  letter-spacing: normal;
+  font-size: 0.92rem;
+  color: var(--text);
+}
+.releases-table tr.rgroup-head .rgroup-name { font-size: 1rem; }
+.releases-table tr.rgroup-head > th { white-space: normal; }
+.releases-table tr.rgroup-head .btn { white-space: nowrap; }
