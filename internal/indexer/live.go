@@ -1031,8 +1031,10 @@ func (m *Manager) storeLiveItems(ctx context.Context, indexer store.Indexer, ite
 				FirstSeenAt:    now,
 				LastSeenAt:     now,
 			}
-			if _, err := m.store.UpsertRelease(ctx, release); err != nil {
+			if _, skipped, err := m.upsertReleaseRetry(ctx, release); err != nil {
 				return stored, Internal("store a live result", err)
+			} else if skipped {
+				continue
 			}
 			if err := m.store.RecordReleaseSource(ctx, store.ReleaseSource{
 				ReleaseID:   release.ID,
@@ -1112,8 +1114,10 @@ func (m *Manager) storeLiveItems(ctx context.Context, indexer store.Indexer, ite
 			FirstSeenAt:    now,
 			LastSeenAt:     now,
 		}
-		if _, err := m.store.UpsertRelease(ctx, release); err != nil {
+		if _, skipped, err := m.upsertReleaseRetry(ctx, release); err != nil {
 			return stored, Internal("store a live result", err)
+		} else if skipped {
+			continue
 		}
 		if err := m.store.RecordReleaseSource(ctx, store.ReleaseSource{
 			ReleaseID:   release.ID,

@@ -24,6 +24,10 @@ type RequestOptions struct {
 	Password     string
 	FlareSolverr string
 	Headers      map[string]string
+	// AllowPrivate permits targets on local/private addresses. It is off for
+	// operator-typed discovery URLs (an SSRF surface); indexer fetches keep
+	// their own per-indexer allow_private handling in the engine transport.
+	AllowPrivate bool
 }
 
 // getBody downloads a URL with a hard size cap and checks the status.

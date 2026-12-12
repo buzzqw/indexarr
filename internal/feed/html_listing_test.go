@@ -153,7 +153,7 @@ func TestDiscoverFeeds(t *testing.T) {
 		</head><body><a href="/rss/news">News</a></body></html>`)
 	}))
 	defer page.Close()
-	feeds, err := DiscoverFeeds(context.Background(), page.URL, RequestOptions{}, 5*time.Second)
+	feeds, err := DiscoverFeeds(context.Background(), page.URL, RequestOptions{AllowPrivate: true}, 5*time.Second)
 	if err != nil {
 		t.Fatalf("DiscoverFeeds: %v", err)
 	}
@@ -164,7 +164,7 @@ func TestDiscoverFeeds(t *testing.T) {
 		_, _ = io.WriteString(w, `<rss version="2.0"><channel></channel></rss>`)
 	}))
 	defer direct.Close()
-	feeds, err = DiscoverFeeds(context.Background(), direct.URL, RequestOptions{}, 5*time.Second)
+	feeds, err = DiscoverFeeds(context.Background(), direct.URL, RequestOptions{AllowPrivate: true}, 5*time.Second)
 	if err != nil || len(feeds) != 1 || feeds[0].URL != direct.URL {
 		t.Errorf("direct feed = %#v, %v", feeds, err)
 	}

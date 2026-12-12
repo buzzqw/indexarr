@@ -180,8 +180,7 @@ fi
 
 free_port() {
   local candidate
-  local i
-  for i in $(seq 1 50); do
+  for _ in $(seq 1 50); do
     candidate=$((20000 + RANDOM % 30000))
     # /dev/tcp is a bash builtin: if the connect fails, the port is free.
     if ! (exec 3<>"/dev/tcp/127.0.0.1/$candidate") 2>/dev/null; then

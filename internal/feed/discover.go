@@ -4,11 +4,13 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
 	"time"
 
+	"github.com/buzzqw/indexarr/internal/engine"
 	xhtml "golang.org/x/net/html"
 )
 
@@ -49,6 +51,22 @@ func DiscoverFeeds(ctx context.Context, rawURL string, opts RequestOptions, time
 		timeout = 20 * time.Second
 	}
 	client := &http.Client{Timeout: timeout}
+	if !opts.AllowPrivate {
+		// The URL is typed by whoever is on the page: refuse private targets
+		// and re-validate redirect hops through the engine SSRF guard, instead
+		// of letting a public URL bounce the fetch onto the LAN.
+		guard := &engine.Guard{}
+		if err := guard.CheckURL(parsed); err != nil {
+			return nil, err
+		}
+		client.Transport = &http.Transport{DialContext: guard.DialContext(&net.Dialer{Timeout: timeout})}
+		client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+			if len(via) >= 5 {
+				return fmt.Errorf("discover: too many redirects")
+			}
+			return guard.CheckURL(req.URL)
+		}
+	}
 	body, status, err := getBodyStatus(ctx, client, parsed.String(), opts)
 	if err != nil {
 		return nil, err

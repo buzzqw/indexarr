@@ -2,11 +2,13 @@ package web
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"strings"
 	"time"
 
 	"github.com/buzzqw/indexarr/internal/catalog"
+	"github.com/buzzqw/indexarr/internal/engine"
 )
 
 // indexerCatalogProbe is the one-click "Prova" for a lightweight catalog row.
@@ -61,7 +63,16 @@ func (s *Server) indexerCatalogProbe(w http.ResponseWriter, r *http.Request) {
 func probeAnyAddress(ctx context.Context, site *catalog.Site) bool {
 	addresses := append([]string{site.URL}, site.URLs...)
 	seen := make(map[string]bool, len(addresses))
-	client := &http.Client{Timeout: 12 * time.Second}
+	guard := &engine.Guard{}
+	client := &http.Client{
+		Timeout: 12 * time.Second,
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			if len(via) >= 5 {
+				return fmt.Errorf("catalog probe: too many redirects")
+			}
+			return guard.CheckURL(req.URL)
+		},
+	}
 	for _, address := range addresses {
 		address = strings.TrimSpace(address)
 		if address == "" || seen[address] {

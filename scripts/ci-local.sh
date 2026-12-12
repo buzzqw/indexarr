@@ -9,7 +9,7 @@ export LC_ALL=C
 export CI=1
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-cd "$ROOT"
+cd "$ROOT" || exit 1
 COMMIT="$(git rev-parse --short HEAD)"
 LOG_DIR="$ROOT/ci-logs"
 mkdir -p "$LOG_DIR"

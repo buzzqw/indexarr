@@ -11,7 +11,6 @@ import (
 
 	"github.com/buzzqw/indexarr/internal/feed"
 	"github.com/buzzqw/indexarr/internal/store"
-	"github.com/buzzqw/indexarr/internal/torznabapi"
 )
 
 // dataChartDays is the window of the per-run chart in the Data tab.
@@ -211,54 +210,6 @@ func (s *Server) sampleView(r *http.Request, sample store.IndexerSample) *indexe
 		view.Items = append(view.Items, viewItem)
 	}
 	return view
-}
-
-// buildIndexerTry runs the exact /api search path through torznabapi.Try.
-func (s *Server) buildIndexerTry(r *http.Request, in store.Indexer) (*indexerTryView, error) {
-	q := r.URL.Query()
-	view := &indexerTryView{
-		Mode:    strings.ToLower(strings.TrimSpace(q.Get("mode"))),
-		Query:   strings.TrimSpace(q.Get("q")),
-		Season:  intParam(q.Get("season"), 0),
-		Episode: intParam(q.Get("ep"), 0),
-		IMDbID:  strings.TrimSpace(q.Get("imdbid")),
-		TVDbID:  strings.TrimSpace(q.Get("tvdbid")),
-		Ran:     true,
-	}
-	if view.Mode == "" {
-		view.Mode = "search"
-	}
-	settings, err := s.store.LoadSettings(r.Context())
-	if err != nil {
-		return nil, err
-	}
-	result, err := s.torznab.Try(r.Context(), torznabapi.BaseURL(r, settings), torznabapi.TryRequest{
-		IndexerSlug: in.Slug,
-		Mode:        view.Mode,
-		Query:       view.Query,
-		Season:      view.Season,
-		Episode:     view.Episode,
-		IMDbID:      view.IMDbID,
-		TVDbID:      view.TVDbID,
-	})
-	if err != nil {
-		view.Err = err.Error()
-		return view, nil
-	}
-	view.Status = result.Status
-	view.Duration = durationLabel(result.Duration)
-	view.Total = result.Total
-	view.Releases = result.Releases
-	view.XML = string(result.XML)
-	view.Err = result.Err
-	return view, nil
-}
-
-func durationLabel(value time.Duration) string {
-	if value < time.Millisecond {
-		return value.String()
-	}
-	return value.Round(time.Millisecond).String()
 }
 
 // renderRunChartWindow positions every run on a real time axis: two runs an

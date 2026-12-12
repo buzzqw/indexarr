@@ -581,7 +581,28 @@ func postForm(ctx context.Context, endpoint string, values url.Values, headers m
 }
 
 func doRequest(request *http.Request, secrets ...string) error {
-	client := &http.Client{Timeout: DefaultTimeout}
+	// Notification endpoints are operator-configured and may legitimately be
+	// on the LAN, but a redirect must not carry credential headers to a
+	// different host.
+	client := &http.Client{
+		Timeout: DefaultTimeout,
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			if len(via) >= 5 {
+				return fmt.Errorf("too many redirects")
+			}
+			if len(via) > 0 && !strings.EqualFold(req.URL.Host, via[0].URL.Host) {
+				for name := range req.Header {
+					lower := strings.ToLower(name)
+					if lower == "authorization" || lower == "cookie" ||
+						strings.Contains(lower, "key") || strings.Contains(lower, "token") ||
+						strings.Contains(lower, "secret") {
+						req.Header.Del(name)
+					}
+				}
+			}
+			return nil
+		},
+	}
 	response, err := client.Do(request)
 	if err != nil {
 		return scrubSecrets(err, secrets...)

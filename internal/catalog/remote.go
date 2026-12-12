@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/buzzqw/indexarr/internal/definition"
+	"github.com/buzzqw/indexarr/internal/engine"
 	"github.com/buzzqw/indexarr/internal/store"
 )
 
@@ -71,7 +72,26 @@ func Import(ctx context.Context, st *store.Store, rawBase string) (ImportResult,
 	if err != nil {
 		return result, err
 	}
-	client := &http.Client{Timeout: ImportTimeout}
+	// The operator chose the base address, so a LAN mirror stays possible;
+	// redirects may not wander: at most five hops, and a cross-host hop must
+	// pass the SSRF guard so a public manifest cannot bounce the import onto
+	// a private target.
+	guard := &engine.Guard{}
+	client := &http.Client{
+		Timeout: ImportTimeout,
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			if len(via) >= 5 {
+				return fmt.Errorf("catalog: too many redirects")
+			}
+			if req.URL.Scheme != "http" && req.URL.Scheme != "https" {
+				return fmt.Errorf("catalog: redirect to scheme %q", req.URL.Scheme)
+			}
+			if len(via) > 0 && !strings.EqualFold(req.URL.Host, via[0].URL.Host) {
+				return guard.CheckURL(req.URL)
+			}
+			return nil
+		},
+	}
 
 	indexBody, err := importGet(ctx, client, base+"/index.json", importMaxIndexBytes)
 	if err != nil {

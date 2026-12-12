@@ -20,6 +20,16 @@ fi
 echo "==> go vet"
 go vet ./...
 
+# staticcheck is advisory for now: the ST1005 error-string style findings are
+# a naming convention decision, but real issues (deprecations, dead code)
+# must stay visible in every QA run.
+echo "==> staticcheck (advisory)"
+if command -v staticcheck >/dev/null 2>&1; then
+  staticcheck ./... || echo "WARN: staticcheck reported findings (see above)"
+else
+  echo "NOTE: staticcheck not installed, skipped"
+fi
+
 echo "==> go test"
 TEST_FLAGS=()
 if [[ "${CI_SKIP_PRODUCTION_COPY:-0}" == "1" ]]; then

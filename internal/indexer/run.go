@@ -411,10 +411,13 @@ func (m *Manager) runTorrentItem(ctx context.Context, pass *torrentPass, item en
 		}
 	}
 
-	isNew, storeErr := m.store.UpsertRelease(ctx, release)
+	isNew, skipped, storeErr := m.upsertReleaseRetry(ctx, release)
 	if storeErr != nil {
 		return Internal("store release",
 			fmt.Errorf("indexer %s: store release %q: %w", indexer.Slug, item.Title, storeErr))
+	}
+	if skipped {
+		return nil
 	}
 	if isNew {
 		stats.New++
@@ -597,10 +600,13 @@ func (m *Manager) runUsenetItem(ctx context.Context, indexer store.Indexer, item
 		LastSeenAt:     now,
 	}
 
-	isNew, storeErr := m.store.UpsertRelease(ctx, release)
+	isNew, skipped, storeErr := m.upsertReleaseRetry(ctx, release)
 	if storeErr != nil {
 		return Internal("store release",
 			fmt.Errorf("indexer %s: store release %q: %w", indexer.Slug, item.Title, storeErr))
+	}
+	if skipped {
+		return nil
 	}
 	if isNew {
 		stats.New++
@@ -703,10 +709,13 @@ func (m *Manager) runEd2kItem(ctx context.Context, indexer store.Indexer, item e
 		LastSeenAt:     now,
 	}
 
-	isNew, storeErr := m.store.UpsertRelease(ctx, release)
+	isNew, skipped, storeErr := m.upsertReleaseRetry(ctx, release)
 	if storeErr != nil {
 		return Internal("store release",
 			fmt.Errorf("indexer %s: store release %q: %w", indexer.Slug, item.Title, storeErr))
+	}
+	if skipped {
+		return nil
 	}
 	if isNew {
 		stats.New++
