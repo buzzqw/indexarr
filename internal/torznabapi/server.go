@@ -191,6 +191,10 @@ func (s *Server) handleAPI(w http.ResponseWriter, r *http.Request, slug string) 
 		function = "search"
 	}
 	aggregate := isAggregateSlug(slug)
+	// caps is answered before authorize on purpose (mirrors the documented
+	// unauthenticated /metrics): app clients probe capabilities to decide
+	// whether the endpoint is Torznab at all, and caps only describes search
+	// modes. Search, get and indexers below still require a valid key.
 	if function == "caps" {
 		var ids []int64
 		if !aggregate {

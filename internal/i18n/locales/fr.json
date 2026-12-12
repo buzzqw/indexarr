@@ -3130,5 +3130,6 @@
   "runs.detailTitle": "Exécution #%d",
   "runs.backActivity": "← Activité",
   "runs.details": "Détails",
-  "maintenance.deduped": "%d publication(s) doublon fusionnée(s) (%d par hachage, %d par titre et taille) ; %d lignes restantes"
+  "maintenance.deduped": "%d publication(s) doublon fusionnée(s) (%d par hachage, %d par titre et taille) ; %d lignes restantes",
+  "common.pageNotFound": "Cette page n’existe pas."
 }

@@ -1,6 +1,7 @@
 // Package i18n holds the embedded UI catalogs and the language negotiation
 // used by the web interface. English is the default and the fallback for every
-// missing key; Italian ships as a complete translation.
+// missing key; the other six catalogs (it, de, fr, es, pl, zh) ship complete,
+// enforced by the parity test.
 package i18n
 
 import (
@@ -175,9 +176,6 @@ func T(lang Language, key string, args ...any) string {
 		message, ok = english[key]
 	}
 	if !ok || message == "" {
-		message, ok = defaultEnglish[key]
-	}
-	if !ok {
 		return key
 	}
 	if len(args) == 0 {
@@ -188,16 +186,9 @@ func T(lang Language, key string, args ...any) string {
 
 // Keys returns the English keys sorted, used by the catalog parity tests.
 func Keys() []string {
-	keys := make([]string, 0, len(english)+len(defaultEnglish))
-	seen := make(map[string]struct{}, len(english)+len(defaultEnglish))
+	keys := make([]string, 0, len(english))
 	for key := range english {
 		keys = append(keys, key)
-		seen[key] = struct{}{}
-	}
-	for key := range defaultEnglish {
-		if _, ok := seen[key]; !ok {
-			keys = append(keys, key)
-		}
 	}
 	sort.Strings(keys)
 	return keys

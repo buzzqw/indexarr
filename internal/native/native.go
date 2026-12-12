@@ -111,7 +111,22 @@ type Runner struct {
 	testingAll    atomic.Bool
 	runningAll    atomic.Bool
 	lastSeeders   time.Time
+
+	// latestCache memoises the latest/catalog inclusion decision per indexer
+	// for a few scheduler ticks, so an idle daemon does not re-read and
+	// re-hash every definition every minute. Errors are never cached.
+	latestMu    sync.Mutex
+	latestCache map[int64]latestCacheEntry
 }
+
+type latestCacheEntry struct {
+	definitionID string
+	configJSON   string
+	included     bool
+	at           time.Time
+}
+
+const latestCacheTTL = 5 * time.Minute
 
 // New builds a Runner.
 func New(cfg Config) (*Runner, error) {
@@ -275,6 +290,12 @@ func (r *Runner) runDuePass(ctx context.Context) {
 func (r *Runner) latestIndexers(ctx context.Context, indexers []store.Indexer) []store.Indexer {
 	out := make([]store.Indexer, 0, len(indexers))
 	for _, indexerRow := range indexers {
+		if entry, ok := r.cachedLatestDecision(indexerRow); ok {
+			if entry {
+				out = append(out, indexerRow)
+			}
+			continue
+		}
 		latest, err := r.manager.LatestSupported(ctx, indexerRow)
 		switch {
 		case err != nil:
@@ -282,14 +303,46 @@ func (r *Runner) latestIndexers(ctx context.Context, indexers []store.Indexer) [
 				"indexer", indexerRow.Slug, "error", r.managerRedacted(indexerRow.ID, err))
 			out = append(out, indexerRow)
 		case latest:
+			r.storeLatestDecision(indexerRow, true)
 			out = append(out, indexerRow)
 		case r.manager.CatalogSupported(ctx, indexerRow):
 			// A forum that keeps a topic history has no release list to read,
 			// but it still has pages to walk on its own slow schedule.
+			r.storeLatestDecision(indexerRow, true)
 			out = append(out, indexerRow)
+		default:
+			r.storeLatestDecision(indexerRow, false)
 		}
 	}
 	return out
+}
+
+// cachedLatestDecision returns the memoised inclusion decision when the
+// indexer still has the same definition and config and the entry is fresh.
+func (r *Runner) cachedLatestDecision(indexerRow store.Indexer) (bool, bool) {
+	r.latestMu.Lock()
+	defer r.latestMu.Unlock()
+	entry, ok := r.latestCache[indexerRow.ID]
+	if !ok || entry.definitionID != indexerRow.DefinitionID ||
+		entry.configJSON != indexerRow.ConfigJSON ||
+		time.Since(entry.at) >= latestCacheTTL {
+		return false, false
+	}
+	return entry.included, true
+}
+
+func (r *Runner) storeLatestDecision(indexerRow store.Indexer, included bool) {
+	r.latestMu.Lock()
+	defer r.latestMu.Unlock()
+	if r.latestCache == nil {
+		r.latestCache = make(map[int64]latestCacheEntry)
+	}
+	r.latestCache[indexerRow.ID] = latestCacheEntry{
+		definitionID: indexerRow.DefinitionID,
+		configJSON:   indexerRow.ConfigJSON,
+		included:     included,
+		at:           time.Now(),
+	}
 }
 
 // retryDelays is the escalating schedule for a source that keeps failing.

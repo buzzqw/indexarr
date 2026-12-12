@@ -3130,5 +3130,6 @@
   "runs.detailTitle": "Lauf #%d",
   "runs.backActivity": "← Aktivität",
   "runs.details": "Details",
-  "maintenance.deduped": "%d doppelte Releases zusammengeführt (%d per Hash, %d nach Titel und Größe); %d Zeilen bleiben"
+  "maintenance.deduped": "%d doppelte Releases zusammengeführt (%d per Hash, %d nach Titel und Größe); %d Zeilen bleiben",
+  "common.pageNotFound": "Diese Seite existiert nicht."
 }

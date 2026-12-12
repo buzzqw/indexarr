@@ -58,8 +58,10 @@ func (s *Store) FindSameRelease(ctx context.Context, rel *Release) (Release, boo
 	}
 	lower := int64(float64(rel.Size) * (1 - dedup.DefaultSizeTolerance))
 	upper := int64(float64(rel.Size) * (1 + dedup.DefaultSizeTolerance))
+	// Only keeper metadata is consumed here, so the light column set keeps
+	// the torrent/payload BLOBs in the overflow pages out of this hot path.
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT `+releaseColumns+` FROM releases
+		SELECT `+releaseListColumns+` FROM releases
 		WHERE search_title = ? AND size BETWEEN ? AND ?
 		ORDER BY CASE WHEN infohash <> '' THEN 0 ELSE 1 END, id`, title, lower, upper)
 	if err != nil {
@@ -75,7 +77,7 @@ func (s *Store) FindSameRelease(ctx context.Context, rel *Release) (Release, boo
 		LastSeenAt:  rel.LastSeenAt,
 	}
 	for rows.Next() {
-		candidate, err := scanRelease(rows)
+		candidate, err := scanReleaseList(rows)
 		if err != nil {
 			return Release{}, false, err
 		}

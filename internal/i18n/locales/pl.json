@@ -3130,5 +3130,6 @@
   "runs.detailTitle": "Uruchomienie #%d",
   "runs.backActivity": "← Aktywność",
   "runs.details": "Szczegóły",
-  "maintenance.deduped": "%d zduplikowanych wydań połączonych (%d według hasza, %d według tytułu i rozmiaru); pozostało %d wierszy"
+  "maintenance.deduped": "%d zduplikowanych wydań połączonych (%d według hasza, %d według tytułu i rozmiaru); pozostało %d wierszy",
+  "common.pageNotFound": "Ta strona nie istnieje."
 }

@@ -887,7 +887,17 @@ func (s *Server) uiRoutes() *http.ServeMux {
 	ui.HandleFunc("GET /maintenance/backups/{name}", s.maintenanceBackupDownload)
 	ui.HandleFunc("POST /maintenance/backups/{name}/delete", s.maintenanceBackupDelete)
 	ui.HandleFunc("POST /maintenance/restore", s.maintenanceRestore)
+	// Catch-all: an unknown UI path gets the application error page (with
+	// layout and language) instead of the mux's bare "404 page not found".
+	// The outer mux still owns /api, /static, /dl and friends, which are more
+	// specific patterns and keep priority.
+	ui.HandleFunc("/", s.notFoundPage)
 	return ui
+}
+
+// notFoundPage renders the application error page for unmatched UI paths.
+func (s *Server) notFoundPage(w http.ResponseWriter, r *http.Request) {
+	s.renderError(w, r, http.StatusNotFound, s.translate(r, "common.pageNotFound"))
 }
 
 // staticFileETags hashes the embedded assets once at startup. The files are

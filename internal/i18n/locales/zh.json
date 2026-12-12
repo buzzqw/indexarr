@@ -3130,5 +3130,6 @@
   "runs.detailTitle": "运行 #%d",
   "runs.backActivity": "← 活动",
   "runs.details": "详情",
-  "maintenance.deduped": "已合并 %d 个重复资源（%d 个按哈希，%d 个按标题和大小）；剩余 %d 行"
+  "maintenance.deduped": "已合并 %d 个重复资源（%d 个按哈希，%d 个按标题和大小）；剩余 %d 行",
+  "common.pageNotFound": "此页面不存在。"
 }
