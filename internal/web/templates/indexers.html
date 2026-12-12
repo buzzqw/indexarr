@@ -35,6 +35,10 @@
         <input type="hidden" name="csrf" value="{{.CSRF}}">
         <button class="btn small" type="submit" title="{{T "indexers.runAllTip"}}">{{T "indexers.runAll"}}</button>
       </form>
+      <form class="toolbar-action" method="get" action="/indexers/discover">
+        <input type="url" name="url" required value="" placeholder="{{T "discover.urlPlaceholder"}}" aria-label="{{T "discover.urlPlaceholder"}}">
+        <button class="btn small" type="submit">{{T "discover.action"}}</button>
+      </form>
       {{if and (eq .State "problem") (gt .Problems 0)}}
       <form class="toolbar-action" method="post" action="/indexers/test-problems">
         <input type="hidden" name="csrf" value="{{.CSRF}}">

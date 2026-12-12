@@ -354,8 +354,8 @@ func main() {
 			GrabGuard: grabGuard, GrabRecord: grabRecord,
 			Politeness: politeness,
 			Activity:   activity, Maintenance: routine,
-			Notifier:   notifier,
-			Degraded:   degraded,
+			Notifier: notifier,
+			Degraded: degraded,
 			Restart: func() {
 				if err := restartProcess(stop); err != nil {
 					logger.Error("cannot restart for restore", "error", err)

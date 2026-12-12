@@ -3114,5 +3114,21 @@
   "shell.themeLight": "Clair",
   "shell.themeDark": "Sombre",
   "shell.themeContrast": "Contraste élevé",
-  "shell.themeHelp": "Choisissez le thème de couleurs. Automatique suit le système d’exploitation."
+  "shell.themeHelp": "Choisissez le thème de couleurs. Automatique suit le système d’exploitation.",
+  "discover.title": "Découverte des flux",
+  "discover.subtitle": "Liens RSS/Atom annoncés par %s.",
+  "discover.backIndexers": "← Indexeurs",
+  "discover.noFeeds": "Aucun flux trouvé",
+  "discover.tryHint": "Essayez l’URL RSS/XML exacte, ou ajoutez le site depuis Ajouter un indexeur.",
+  "discover.candidates": "%d flux candidat(s)",
+  "discover.colTitle": "Titre",
+  "discover.colURL": "URL",
+  "discover.colFoundAs": "Détecté comme",
+  "discover.addRSS": "Ajouter en RSS",
+  "discover.action": "Découvrir les flux",
+  "discover.urlPlaceholder": "URL du site (https://…)",
+  "runs.detailTitle": "Exécution #%d",
+  "runs.backActivity": "← Activité",
+  "runs.details": "Détails",
+  "maintenance.deduped": "%d publication(s) doublon fusionnée(s) (%d par hachage, %d par titre et taille) ; %d lignes restantes"
 }

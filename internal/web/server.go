@@ -811,7 +811,6 @@ func (s *Server) uiRoutes() *http.ServeMux {
 	ui.HandleFunc("POST /indexers/catalog/probe", s.indexerCatalogProbe)
 	ui.HandleFunc("POST /indexers/catalog/try", s.indexerCatalogTry)
 	ui.HandleFunc("POST /indexers/catalog/preview/add", s.indexerCatalogPreviewAdd)
-	ui.HandleFunc("POST /indexers/catalog/preview/cancel", s.indexerCatalogPreviewCancel)
 	ui.HandleFunc("POST /indexers/store/confirm", s.indexerStoreConfirm)
 	ui.HandleFunc("POST /indexers/store/cancel", s.indexerStoreCancel)
 	ui.HandleFunc("GET /indexers/export", s.indexersExport)
@@ -1239,6 +1238,11 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, name string, dat
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Referrer-Policy", "same-origin")
 	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'")
+	w.Header().Set("X-Frame-Options", "DENY")
+	if requestIsHTTPS(r) {
+		w.Header().Set("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+	}
 	w.WriteHeader(status)
 	_, _ = w.Write(buf.Bytes())
 }

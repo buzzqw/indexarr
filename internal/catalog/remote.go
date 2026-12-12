@@ -82,6 +82,8 @@ func Import(ctx context.Context, st *store.Store, rawBase string) (ImportResult,
 		return result, fmt.Errorf("catalog: parse index.json: %w", err)
 	}
 	if len(entries) > ImportMaxDefinitions {
+		result.Problems = appendProblem(result.Problems, "index.json",
+			fmt.Sprintf("manifest lists %d entries, only the first %d are imported", len(entries), ImportMaxDefinitions))
 		entries = entries[:ImportMaxDefinitions]
 	}
 	result.Entries = len(entries)
@@ -124,6 +126,12 @@ func Import(ctx context.Context, st *store.Store, rawBase string) (ImportResult,
 		}
 		if parsed.Meta.ID != id {
 			result.Problems = appendProblem(result.Problems, id, "the document declares id "+parsed.Meta.ID)
+			continue
+		}
+		if parsed.IsDerived() {
+			// The embedded catalog refuses Cardigann-derived drafts for the
+			// same reason: a remote document must not smuggle one in.
+			result.Problems = appendProblem(result.Problems, id, "derived definitions are not imported")
 			continue
 		}
 		hash := definition.Fingerprint(body)

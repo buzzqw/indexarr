@@ -1,24 +1,24 @@
 {{define "content"}}
 <section class="page-head">
   <div>
-    <h1>Feed discovery</h1>
-    <p class="muted">RSS/Atom links advertised by <code>{{.SourceURL}}</code>.</p>
+    <h1>{{T "discover.title"}}</h1>
+    <p class="muted">{{T "discover.subtitle" .SourceURL}}</p>
   </div>
-  <a class="btn" href="/indexers">← Indexers</a>
+  <a class="btn" href="/indexers">← {{T "idx.title"}}</a>
 </section>
 
 {{if .Error}}
 <section class="panel">
-  <div class="panel-head"><h2>No feeds found</h2></div>
+  <div class="panel-head"><h2>{{T "discover.noFeeds"}}</h2></div>
   <p class="flash danger" role="alert">{{.Error}}</p>
-  <p class="help">Try the exact RSS/XML URL, or add the site from <strong>Add indexer</strong>.</p>
+  <p class="help">{{T "discover.tryHint"}}</p>
 </section>
 {{else}}
 <section class="panel">
-  <div class="panel-head"><h2>{{len .Feeds}} candidate feed(s)</h2></div>
+  <div class="panel-head"><h2>{{T "discover.candidates" (len .Feeds)}}</h2></div>
   <div class="table-scroll">
     <table>
-      <thead><tr><th scope="col">Title</th><th scope="col">URL</th><th scope="col">Found as</th><th scope="col" class="right">Actions</th></tr></thead>
+      <thead><tr><th scope="col">{{T "discover.colTitle"}}</th><th scope="col">{{T "discover.colURL"}}</th><th scope="col">{{T "discover.colFoundAs"}}</th><th scope="col" class="right">{{T "common.actions"}}</th></tr></thead>
       <tbody>
         {{range .Feeds}}
         <tr>
@@ -30,7 +30,7 @@
               <input type="hidden" name="csrf" value="{{$.CSRF}}">
               <input type="hidden" name="url" value="{{.URL}}">
               <input type="hidden" name="name" value="{{.Title}}">
-              <button class="btn small" type="submit">Add as RSS</button>
+              <button class="btn small" type="submit">{{T "discover.addRSS"}}</button>
             </form>
           </td>
         </tr>

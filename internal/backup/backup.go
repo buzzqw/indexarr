@@ -256,8 +256,7 @@ func writeZip(source, target string) error {
 		return err
 	}
 	zw := zip.NewWriter(out)
-	header := &zip.FileHeader{Name: filepath.Base(source), Method: zip.Deflate}
-	header.SetModTime(info.ModTime())
+	header := &zip.FileHeader{Name: filepath.Base(source), Method: zip.Deflate, Modified: info.ModTime()}
 	entry, err := zw.CreateHeader(header)
 	if err == nil {
 		_, err = io.Copy(entry, in)

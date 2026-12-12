@@ -27,7 +27,8 @@ type ReleaseProvenance struct {
 	// their own. Detail pages show the whole list.
 	Sources []ReleaseSourceInfo
 	// BestSeeders and BestLeechers are the counters of the chosen copy, not a
-	// sum across copies. BestIndexerID and BestIndexerName identify it.
+	// sum across copies, and keep the -1 "unknown" sentinel when the site did
+	// not publish them. BestIndexerID and BestIndexerName identify it.
 	BestIndexerID   int64
 	BestIndexerName string
 	BestSeeders     int64
@@ -109,8 +110,11 @@ func (s *Store) loadProvenanceChunk(ctx context.Context, ids []int64, out map[in
 			return fmt.Errorf("scan release provenance: %w", err)
 		}
 		// A provenance row is a real observation: -1 means the site did not
-		// publish the counter, which the Torznab writer renders as 0. Clamp
-		// here so the chosen copy never hides the other sources.
+		// publish the counter. The display copy is clamped to 0 so the chosen
+		// copy never hides the other sources, but the Best counters keep the
+		// raw sentinel: the Torznab writer omits unknown counters instead of
+		// claiming an empty swarm.
+		rawSeeders, rawLeechers := seeders, leechers
 		if seeders < 0 {
 			seeders = 0
 		}
@@ -151,8 +155,8 @@ func (s *Store) loadProvenanceChunk(ctx context.Context, ids []int64, out map[in
 		if prov.BestIndexerID == 0 || source.BetterThan(bestSourceOf(prov)) {
 			prov.BestIndexerID = source.IndexerID
 			prov.BestIndexerName = source.Name
-			prov.BestSeeders = source.Seeders
-			prov.BestLeechers = source.Leechers
+			prov.BestSeeders = rawSeeders
+			prov.BestLeechers = rawLeechers
 		}
 		out[releaseID] = prov
 	}

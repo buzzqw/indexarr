@@ -3114,5 +3114,21 @@
   "shell.themeLight": "Hell",
   "shell.themeDark": "Dunkel",
   "shell.themeContrast": "Hoher Kontrast",
-  "shell.themeHelp": "Wähle das Farbschema. Automatisch folgt dem Betriebssystem."
+  "shell.themeHelp": "Wähle das Farbschema. Automatisch folgt dem Betriebssystem.",
+  "discover.title": "Feed-Erkennung",
+  "discover.subtitle": "Von %s beworbene RSS/Atom-Links.",
+  "discover.backIndexers": "← Indexer",
+  "discover.noFeeds": "Keine Feeds gefunden",
+  "discover.tryHint": "Verwenden Sie die genaue RSS/XML-URL oder fügen Sie die Site über Indexer hinzufügen hinzu.",
+  "discover.candidates": "%d Kandidaten-Feed(s)",
+  "discover.colTitle": "Titel",
+  "discover.colURL": "URL",
+  "discover.colFoundAs": "Gefunden als",
+  "discover.addRSS": "Als RSS hinzufügen",
+  "discover.action": "Feeds erkennen",
+  "discover.urlPlaceholder": "Site-URL (https://…)",
+  "runs.detailTitle": "Lauf #%d",
+  "runs.backActivity": "← Aktivität",
+  "runs.details": "Details",
+  "maintenance.deduped": "%d doppelte Releases zusammengeführt (%d per Hash, %d nach Titel und Größe); %d Zeilen bleiben"
 }

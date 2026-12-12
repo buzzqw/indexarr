@@ -273,7 +273,7 @@ func (s *Server) definitionNew(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) definitionCreate(w http.ResponseWriter, r *http.Request) {
-	body, err := s.definitionBodyFromRequest(r)
+	body, err := s.definitionBodyFromRequest(w, r)
 	if err != nil {
 		s.renderDefinitionFormError(w, r, string(body), []string{err.Error()})
 		return
@@ -327,8 +327,16 @@ func (s *Server) renderDefinitionFormError(w http.ResponseWriter, r *http.Reques
 
 // definitionBodyFromRequest accepts either the textarea or an uploaded YAML
 // file. Multipart forms carry the CSRF token in the query string.
-func (s *Server) definitionBodyFromRequest(r *http.Request) ([]byte, error) {
+func (s *Server) definitionBodyFromRequest(w http.ResponseWriter, r *http.Request) ([]byte, error) {
 	if strings.HasPrefix(strings.ToLower(r.Header.Get("Content-Type")), "multipart/form-data") {
+		// ParseMultipartForm's argument is only the in-memory threshold:
+		// without a hard body limit an upload can fill the temp directory.
+		r.Body = http.MaxBytesReader(w, r.Body, 5<<20)
+		defer func() {
+			if r.MultipartForm != nil {
+				_ = r.MultipartForm.RemoveAll()
+			}
+		}()
 		if err := r.ParseMultipartForm(4 << 20); err != nil {
 			return nil, err
 		}

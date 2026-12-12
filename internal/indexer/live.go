@@ -451,6 +451,19 @@ func liveQueryKey(req LiveQuery) string {
 	return liveKeyFields(req, ids)
 }
 
+// freeleechKeyPart encodes the tri-state freeleech override for cache and
+// worker keys: unset, forced on and forced off are three different searches.
+func freeleechKeyPart(freeleechOnly *bool) string {
+	switch {
+	case freeleechOnly == nil:
+		return ""
+	case *freeleechOnly:
+		return "true"
+	default:
+		return "false"
+	}
+}
+
 func liveKeyFields(req LiveQuery, ids []int64) string {
 	categories := append([]int(nil), req.Categories...)
 	sort.Ints(categories)
@@ -470,6 +483,8 @@ func liveKeyFields(req LiveQuery, ids []int64) string {
 		fmt.Sprint(ids),
 		fmt.Sprint(categories),
 		strconv.Itoa(req.Limit),
+		freeleechKeyPart(req.FreeleechOnly),
+		strconv.FormatBool(req.ForceLive),
 	}, "|")
 }
 
@@ -733,6 +748,8 @@ func liveWorkerKey(indexerID int64, plan livePlan) string {
 		strings.ToLower(strings.TrimSpace(plan.request.TVDbID)),
 		fmt.Sprint(ids),
 		strconv.Itoa(plan.request.Limit),
+		freeleechKeyPart(plan.request.FreeleechOnly),
+		strconv.FormatBool(plan.request.ForceLive),
 	}, "|")
 }
 

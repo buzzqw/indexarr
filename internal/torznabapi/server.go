@@ -1882,7 +1882,10 @@ func (s *Server) writeItem(b *bytes.Buffer, base string, settings *store.Setting
 	seeders, leechers := release.Seeders, release.Leechers
 	if provenance.BestIndexerID != 0 {
 		seeders, leechers = provenance.BestSeeders, provenance.BestLeechers
-	} else {
+	} else if provenance.Indexers > 0 {
+		// Only a real provenance row may overwrite the release counters. With
+		// no row the zero value (0) would turn the unknown sentinel (-1) into
+		// a confident empty swarm, so the attributes stay omitted below.
 		if provenance.Seeders > seeders {
 			seeders = provenance.Seeders
 		}

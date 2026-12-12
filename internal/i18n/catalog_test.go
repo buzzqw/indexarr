@@ -1,6 +1,10 @@
 package i18n
 
-import "testing"
+import (
+	"regexp"
+	"strings"
+	"testing"
+)
 
 func TestNormalize(t *testing.T) {
 	cases := map[string]Language{
@@ -104,6 +108,32 @@ func TestCatalogParity(t *testing.T) {
 		for key := range english {
 			if _, ok := catalogs[lang][key]; !ok {
 				t.Errorf("%s catalog is missing English key %q", lang, key)
+			}
+		}
+	}
+}
+
+// The formatter is fmt.Sprintf with sequential arguments, so a translation
+// must keep the English verbs in the same order and type: reordering %d and
+// %s renders "%!s(int=…)" at runtime.
+func TestPlaceholderVerbsMatchEnglish(t *testing.T) {
+	verbs := regexp.MustCompile(`%[dfsvqt%]`)
+	sequence := func(s string) string {
+		var parts []string
+		for _, v := range verbs.FindAllString(s, -1) {
+			if v != "%%" {
+				parts = append(parts, v[1:])
+			}
+		}
+		return strings.Join(parts, ",")
+	}
+	for _, lang := range Supported() {
+		if lang == EN {
+			continue
+		}
+		for key, enValue := range english {
+			if got, want := sequence(catalogs[lang][key]), sequence(enValue); got != want {
+				t.Errorf("%s key %q verbs = %q, want %q (en %q)", lang, key, got, want, enValue)
 			}
 		}
 	}

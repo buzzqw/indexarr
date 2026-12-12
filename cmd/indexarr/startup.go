@@ -5,6 +5,7 @@ import (
 	"errors"
 	"flag"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -79,10 +80,21 @@ func resolveVault(cfg config.Config, logger *slog.Logger) (*vault.Vault, vault.K
 	return secretVault, keySource
 }
 
-// startPprof serves the Go profiler on INDEXARR_PPROF when it is set.
+// startPprof serves the Go profiler on INDEXARR_PPROF when it is set. The
+// profiler is unauthenticated and a heap profile can carry live secrets, so
+// only a loopback bind is honoured.
 func startPprof(logger *slog.Logger) {
 	addr := strings.TrimSpace(os.Getenv("INDEXARR_PPROF"))
 	if addr == "" {
+		return
+	}
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		logger.Warn("pprof endpoint ignored: invalid address", "addr", addr, "error", err)
+		return
+	}
+	if ip := net.ParseIP(host); host != "localhost" && (ip == nil || !ip.IsLoopback()) {
+		logger.Warn("pprof endpoint ignored: only a loopback bind is allowed", "addr", addr)
 		return
 	}
 	logger.Warn("pprof endpoint enabled", "addr", addr)

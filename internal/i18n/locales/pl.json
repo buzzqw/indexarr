@@ -3114,5 +3114,21 @@
   "shell.themeLight": "Jasny",
   "shell.themeDark": "Ciemny",
   "shell.themeContrast": "Wysoki kontrast",
-  "shell.themeHelp": "Wybierz motyw kolorów. Automatyczny podąża za systemem operacyjnym."
+  "shell.themeHelp": "Wybierz motyw kolorów. Automatyczny podąża za systemem operacyjnym.",
+  "discover.title": "Wykrywanie kanałów",
+  "discover.subtitle": "Linki RSS/Atom ogłaszane przez %s.",
+  "discover.backIndexers": "← Indeksatorzy",
+  "discover.noFeeds": "Nie znaleziono kanałów",
+  "discover.tryHint": "Spróbuj dokładnego adresu RSS/XML lub dodaj witrynę przez Dodaj indeksator.",
+  "discover.candidates": "%d kandydacki(e) kanał(y)",
+  "discover.colTitle": "Tytuł",
+  "discover.colURL": "URL",
+  "discover.colFoundAs": "Znaleziono jako",
+  "discover.addRSS": "Dodaj jako RSS",
+  "discover.action": "Wykryj kanały",
+  "discover.urlPlaceholder": "URL witryny (https://…)",
+  "runs.detailTitle": "Uruchomienie #%d",
+  "runs.backActivity": "← Aktywność",
+  "runs.details": "Szczegóły",
+  "maintenance.deduped": "%d zduplikowanych wydań połączonych (%d według hasza, %d według tytułu i rozmiaru); pozostało %d wierszy"
 }

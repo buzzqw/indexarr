@@ -3114,5 +3114,21 @@
   "shell.themeLight": "Chiaro",
   "shell.themeDark": "Scuro",
   "shell.themeContrast": "Alto contrasto",
-  "shell.themeHelp": "Scegli il tema dei colori. Automatico segue il sistema operativo."
+  "shell.themeHelp": "Scegli il tema dei colori. Automatico segue il sistema operativo.",
+  "discover.title": "Scoperta dei feed",
+  "discover.subtitle": "Link RSS/Atom indicati da %s.",
+  "discover.backIndexers": "← Indicizzatori",
+  "discover.noFeeds": "Nessun feed trovato",
+  "discover.tryHint": "Prova l'URL RSS/XML esatto, oppure aggiungi il sito da Aggiungi indicizzatore.",
+  "discover.candidates": "%d feed candidati",
+  "discover.colTitle": "Titolo",
+  "discover.colURL": "URL",
+  "discover.colFoundAs": "Trovato come",
+  "discover.addRSS": "Aggiungi come RSS",
+  "discover.action": "Scopri i feed",
+  "discover.urlPlaceholder": "URL del sito (https://…)",
+  "runs.detailTitle": "Esecuzione #%d",
+  "runs.backActivity": "← Attività",
+  "runs.details": "Dettagli",
+  "maintenance.deduped": "%d release duplicati uniti (%d per hash, %d per titolo e dimensione); %d righe rimaste"
 }

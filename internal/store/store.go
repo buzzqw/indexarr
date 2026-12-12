@@ -41,6 +41,10 @@ type Store struct {
 	vault *vault.Vault
 	// counts caches the dashboard counters for a few seconds.
 	counts countsCache
+	// settingsCache holds the last LoadSettings snapshot for a few seconds:
+	// every Torznab poll and scheduler tick used to re-read the whole table
+	// and re-open the sealed notification secrets.
+	settingsCache settingsCache
 }
 
 // Open opens (and creates when missing) the database at path.

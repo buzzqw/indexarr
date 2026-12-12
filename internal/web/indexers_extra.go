@@ -323,7 +323,7 @@ func (s *Server) indexersDiscover(w http.ResponseWriter, r *http.Request) {
 		FlareSolverr: settings.FlareSolverrURL,
 	}, settings.FetchTimeout())
 	data := discoverPage{
-		base:      s.newBase(r, "Feed discovery", "indexers"),
+		base:      s.newBaseT(r, "discover.title", "indexers"),
 		SourceURL: rawURL,
 		Feeds:     feeds,
 	}

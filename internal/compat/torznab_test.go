@@ -209,8 +209,7 @@ func TestItemAttributes(t *testing.T) {
 
 	nzb := itemByTitle(t, document, "Compat.NZB.Album")
 	requireAttr(t, nzb, "protocol", "usenet")
-	// See TestUnknownSeedersAreOmitted: without a provenance row the
-	// implementation currently writes seeders=0 instead of omitting them.
+	requireNoAttr(t, nzb, "seeders")
 	requireNoAttr(t, nzb, "infohash")
 	requireNoAttr(t, nzb, "magneturl")
 	if nzb.Enclosure.Type != "application/x-nzb" {
@@ -401,10 +400,13 @@ func TestErrorCode500WhenStoreFails(t *testing.T) {
 // indexer that does not report swarm counters (for example MirCrew): the
 // seeders, leechers and peers attributes must be omitted, not written as 0.
 func TestUnknownSeedersAreOmitted(t *testing.T) {
-	t.Skip("BUG: a release with Seeders=-1 and no release_sources row is rendered as seeders=0, leechers=0, peers=0. " +
-		"writeItem compares the zero-value provenance (0) with the unknown sentinel (-1) and overwrites it; " +
-		"evidence: /api?t=search&q=Compat item \"Compat.NZB.Album.2026.FLAC\" contains " +
-		"<torznab:attr name=\"seeders\" value=\"0\"/> instead of omitting it, contradicting https://github.com/buzzqw/indexarr/wiki/Torznab-API")
+	e := newEnv(t)
+	document := parseRSS(t, e.get("/api?t=search&apikey="+primaryKey+"&q="+searchQuery))
+
+	nzb := itemByTitle(t, document, "Compat.NZB.Album")
+	requireNoAttr(t, nzb, "seeders")
+	requireNoAttr(t, nzb, "leechers")
+	requireNoAttr(t, nzb, "peers")
 }
 
 // TestErrorCode900 documents that code 900 (unknown error) has no reachable

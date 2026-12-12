@@ -12,7 +12,7 @@ import (
 )
 
 // previewTag marks the temporary disabled indexer used by "Try before adding".
-// It is removed before every new try and when the user says "Do not add".
+// It is removed before every new try.
 const previewTag = "__preview"
 
 // sitePreviewPage shows up to five real results from a site the user has not
@@ -29,9 +29,6 @@ type sitePreviewPage struct {
 	Total     int64
 	Err       string
 	Status    int
-	SearchURL string
-	AddURL    string
-	CancelURL string
 }
 
 // indexerCatalogTry runs one real search with a temporary disabled indexer.
@@ -150,19 +147,6 @@ func (s *Server) indexerCatalogPreviewAdd(w http.ResponseWriter, r *http.Request
 		return
 	}
 	redirect(w, r, "/indexers/"+strconv.FormatInt(created.ID, 10), s.translate(r, "idx.guide.addedNext", entry.Name), "")
-}
-
-// indexerCatalogPreviewCancel deletes the temporary disabled indexer.
-func (s *Server) indexerCatalogPreviewCancel(w http.ResponseWriter, r *http.Request) {
-	if s.svc == nil {
-		redirect(w, r, "/indexers/new", "", s.translate(r, "indexer.error.serviceUnavailable"))
-		return
-	}
-	id, err := strconv.ParseInt(strings.TrimSpace(r.FormValue("id")), 10, 64)
-	if err == nil && id > 0 {
-		_ = s.svc.Delete(r.Context(), id)
-	}
-	redirect(w, r, "/indexers/new", "", "")
 }
 
 func (s *Server) catalogEntry(id string) (catalog.IndexEntry, bool) {

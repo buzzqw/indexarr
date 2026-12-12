@@ -142,6 +142,7 @@ func (s *Store) MigrateSettingsSecrets(ctx context.Context) (int, error) {
 			return moved, fmt.Errorf("drop plaintext setting %s: %w", item.setting, err)
 		}
 	}
+	s.invalidateSettingsCache()
 	return moved, nil
 }
 

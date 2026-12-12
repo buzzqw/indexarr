@@ -8,10 +8,31 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/buzzqw/indexarr/internal/vault"
 )
+
+// settingsTTL bounds how long a LoadSettings snapshot may be reused. Writes
+// through SaveSettings invalidate immediately; the TTL only covers direct
+// settings-table writes (maintenance state, legacy migration).
+const settingsTTL = 10 * time.Second
+
+type settingsCache struct {
+	mu    sync.Mutex
+	rev   uint64
+	ok    bool
+	at    time.Time
+	value Settings
+}
+
+func (s *Store) invalidateSettingsCache() {
+	s.settingsCache.mu.Lock()
+	s.settingsCache.rev++
+	s.settingsCache.ok = false
+	s.settingsCache.mu.Unlock()
+}
 
 // Setting keys. They are stored one row per key so a new option can be added
 // without a schema migration.
@@ -307,8 +328,34 @@ func (s Settings) BreakerCooldown() time.Duration {
 }
 
 // LoadSettings reads every option, falling back to the defaults for missing or
-// malformed rows.
+// malformed rows. A snapshot microseconds old is reused instead of re-reading
+// the table and re-opening every sealed secret on each request.
 func (s *Store) LoadSettings(ctx context.Context) (Settings, error) {
+	now := time.Now()
+	s.settingsCache.mu.Lock()
+	if s.settingsCache.ok && now.Sub(s.settingsCache.at) < settingsTTL {
+		out := s.settingsCache.value
+		s.settingsCache.mu.Unlock()
+		return out, nil
+	}
+	rev := s.settingsCache.rev
+	s.settingsCache.mu.Unlock()
+
+	out, err := s.loadSettingsUncached(ctx)
+	if err != nil {
+		return out, err
+	}
+	s.settingsCache.mu.Lock()
+	if s.settingsCache.rev == rev {
+		s.settingsCache.ok = true
+		s.settingsCache.at = now
+		s.settingsCache.value = out
+	}
+	s.settingsCache.mu.Unlock()
+	return out, nil
+}
+
+func (s *Store) loadSettingsUncached(ctx context.Context) (Settings, error) {
 	out := DefaultSettings()
 	rows, err := s.db.QueryContext(ctx, `SELECT key, value FROM settings`)
 	if err != nil {
@@ -580,7 +627,11 @@ func (s *Store) SaveSettings(ctx context.Context, in Settings) error {
 			}
 		}
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	s.invalidateSettingsCache()
+	return nil
 }
 
 // saveSealedSetting seals (or removes) one settings-level secret inside an
@@ -614,6 +665,9 @@ func (s *Store) SetSetting(ctx context.Context, key, value string) error {
 	_, err := s.db.ExecContext(ctx,
 		`INSERT INTO settings(key, value) VALUES(?, ?)
 		 ON CONFLICT(key) DO UPDATE SET value = excluded.value`, key, value)
+	if err == nil {
+		s.invalidateSettingsCache()
+	}
 	return err
 }
 

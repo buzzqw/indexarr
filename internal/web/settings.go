@@ -750,9 +750,8 @@ func (s *Server) maintenanceAction(w http.ResponseWriter, r *http.Request) {
 			redirect(w, r, "/settings?section=maintenance", "", err.Error())
 			return
 		}
-		redirect(w, r, "/settings?section=maintenance", fmt.Sprintf(
-			"%d duplicate release(s) merged (%d by hash, %d by title and size); %d rows remain",
-			stats.Removed, stats.HashMerged, stats.TitleMerged, stats.After), "")
+		redirect(w, r, "/settings?section=maintenance",
+			s.translate(r, "maintenance.deduped", stats.Removed, stats.HashMerged, stats.TitleMerged, stats.After), "")
 	case "clear_runs":
 		removed, err := s.store.ClearRunHistory(ctx, time.Now().AddDate(0, 0, -30))
 		if err != nil {

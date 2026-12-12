@@ -375,7 +375,11 @@ func (s *Store) SaveMaintenanceState(ctx context.Context, state MaintenanceState
 			return fmt.Errorf("save maintenance state: %w", err)
 		}
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	s.invalidateSettingsCache()
+	return nil
 }
 
 func parseUnix(value string) time.Time {

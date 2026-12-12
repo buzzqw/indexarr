@@ -102,6 +102,15 @@ func TestQueuePublicSourceFixtures(t *testing.T) {
 				t.Errorf("no Cyrillic title decoded; first title %q", items[0].Title)
 			}
 			if tc.grabMagnet {
+				// The captured detail links are absolute and point to the real
+				// site; retarget the grab to the fixture server so this stays
+				// an offline test.
+				if strings.HasPrefix(items[0].DownloadURL, "http") && !strings.HasPrefix(items[0].DownloadURL, server.URL) {
+					items[0].DownloadURL = server.URL + "/__detail__"
+				}
+				if strings.HasPrefix(items[0].DetailsURL, "http") && !strings.HasPrefix(items[0].DetailsURL, server.URL) {
+					items[0].DetailsURL = server.URL + "/__detail__"
+				}
 				payload, err := connector.Download(context.Background(), items[0])
 				if err != nil {
 					t.Fatalf("Download: %v", err)
