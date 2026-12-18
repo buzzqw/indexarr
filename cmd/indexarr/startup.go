@@ -113,8 +113,12 @@ func applyPendingRestore(dbPath string, logger *slog.Logger) bool {
 	if err != nil {
 		logger.Error("cannot apply pending restore", "error", err)
 		rejected := dbPath + ".restore.rejected"
-		_ = os.Remove(rejected)
-		_ = os.Rename(dbPath+".restore", rejected)
+		if removeErr := os.Remove(rejected); removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) {
+			logger.Error("cannot clear the previous rejected restore", "error", removeErr, "path", rejected)
+		}
+		if renameErr := os.Rename(dbPath+".restore", rejected); renameErr != nil {
+			logger.Error("cannot set the pending restore aside; it will be retried at the next start", "error", renameErr)
+		}
 		return false
 	}
 	if applied {
@@ -149,7 +153,9 @@ func prepareStore(st *store.Store, secretVault *vault.Vault, restored bool, leve
 	if indexers, listErr := st.ListIndexers(startupCtx); listErr == nil {
 		for _, indexer := range indexers {
 			if strings.Contains(indexer.Tags, "__preview") {
-				_ = st.DeleteIndexer(startupCtx, indexer.ID)
+				if err := st.DeleteIndexer(startupCtx, indexer.ID); err != nil {
+					logger.Warn("cannot drop catalog preview indexer at startup", "indexer", indexer.ID, "error", err)
+				}
 			}
 		}
 	}

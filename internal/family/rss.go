@@ -199,15 +199,10 @@ func (r *RSS) Download(ctx context.Context, item engine.Item) (engine.Payload, e
 	if err != nil {
 		return engine.Payload{}, r.redactError("rss: download", err, rssSecrets(target)...)
 	}
-	if resp.Status >= 300 && resp.Status < 400 {
-		location := strings.TrimSpace(resp.Header.Get("Location"))
-		if strings.HasPrefix(strings.ToLower(location), "magnet:") {
-			return engine.Payload{Magnet: location}, nil
-		}
-		return engine.Payload{}, fmt.Errorf("rss: download redirected without a magnet (HTTP %d)", resp.Status)
-	}
-	if resp.Status < 200 || resp.Status >= 300 {
-		return engine.Payload{}, fmt.Errorf("rss: download failed with HTTP status %d", resp.Status)
+	if payload, done, err := downloadRedirect("rss", resp); err != nil {
+		return engine.Payload{}, err
+	} else if done {
+		return payload, nil
 	}
 	contentType := "application/x-bittorrent"
 	extension := ".torrent"

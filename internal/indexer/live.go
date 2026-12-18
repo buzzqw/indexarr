@@ -581,7 +581,7 @@ func (m *Manager) liveOne(reqCtx, workCtx context.Context, indexer store.Indexer
 
 	// Build the plan before touching the semaphore. Feed-only sources, mode
 	// fallbacks and unsupported queries must not occupy or wait for a slot.
-	connector, _, err := m.Connector(workCtx, indexer.ID)
+	connector, err := m.ConnectorForRow(workCtx, indexer)
 	if err != nil {
 		outcome.Err = m.redact(indexer.ID, errorText(err))
 		outcome.Duration = time.Since(started)

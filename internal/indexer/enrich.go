@@ -104,7 +104,16 @@ func (m *Manager) EnrichMissingInfohashes(ctx context.Context, perIndexer int) (
 			if contentType == "" {
 				contentType = "application/x-bittorrent"
 			}
-			_ = m.store.SavePayload(ctx, candidate.ReleaseID, payload.Body, contentType, "torrent")
+			if err := m.store.SavePayload(ctx, candidate.ReleaseID, payload.Body, contentType, "torrent"); err != nil {
+				// The hash is known but the torrent body is not stored:
+				// count it as failed and retry on a later pass instead of
+				// reporting a recovery that left no payload behind.
+				m.logger.Warn("indexer: infohash enrichment: cannot store torrent payload",
+					"release", candidate.ReleaseID, "indexer", candidate.IndexerID, "error", err)
+				report.Failed++
+				m.deferEnrichment(ctx, candidate)
+				continue
+			}
 		}
 		keeperID, merged, mergeErr := m.store.SetReleaseInfoHash(ctx, candidate.ReleaseID, hash)
 		if mergeErr != nil {

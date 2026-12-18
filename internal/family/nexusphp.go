@@ -220,15 +220,10 @@ func (n *NexusPHP) Download(ctx context.Context, item engine.Item) (engine.Paylo
 	if err != nil {
 		return engine.Payload{}, err
 	}
-	if resp.Status >= 300 && resp.Status < 400 {
-		location := strings.TrimSpace(resp.Header.Get("Location"))
-		if strings.HasPrefix(strings.ToLower(location), "magnet:") {
-			return engine.Payload{Magnet: location}, nil
-		}
-		return engine.Payload{}, fmt.Errorf("nexusphp: download redirected without a magnet (HTTP %d)", resp.Status)
-	}
-	if resp.Status < 200 || resp.Status >= 300 {
-		return engine.Payload{}, fmt.Errorf("nexusphp: download failed with HTTP status %d", resp.Status)
+	if payload, done, err := downloadRedirect("nexusphp", resp); err != nil {
+		return engine.Payload{}, err
+	} else if done {
+		return payload, nil
 	}
 	return engine.Payload{
 		Body:        resp.Body,

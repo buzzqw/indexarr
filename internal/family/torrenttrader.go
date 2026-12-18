@@ -554,15 +554,10 @@ func (h *htmlTracker) download(ctx context.Context, item engine.Item) (engine.Pa
 	if err != nil {
 		return engine.Payload{}, redactError(h.label+": download", err, h.secrets()...)
 	}
-	if resp.Status >= 300 && resp.Status < 400 {
-		location := strings.TrimSpace(resp.Header.Get("Location"))
-		if strings.HasPrefix(strings.ToLower(location), "magnet:") {
-			return engine.Payload{Magnet: location}, nil
-		}
-		return engine.Payload{}, fmt.Errorf("%s: download redirected without a magnet (HTTP %d)", h.label, resp.Status)
-	}
-	if resp.Status < 200 || resp.Status >= 300 {
-		return engine.Payload{}, fmt.Errorf("%s: download failed with HTTP status %d", h.label, resp.Status)
+	if payload, done, err := downloadRedirect(h.label, resp); err != nil {
+		return engine.Payload{}, err
+	} else if done {
+		return payload, nil
 	}
 
 	contentType := strings.TrimSpace(resp.Header.Get("Content-Type"))

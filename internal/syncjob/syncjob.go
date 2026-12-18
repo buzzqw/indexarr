@@ -291,7 +291,7 @@ func (s *Service) sync(ctx context.Context, app store.Application, result *SyncR
 	if err != nil {
 		return fmt.Errorf("syncjob: %s: list indexers: %w", app.Name, err)
 	}
-	desired, indexerIDs, err := s.desiredIndexers(ctx, indexarrKey, app, client)
+	desired, indexerIDs, indexers, err := s.desiredIndexers(ctx, indexarrKey, app, client)
 	if err != nil {
 		return err
 	}
@@ -325,7 +325,7 @@ func (s *Service) sync(ctx context.Context, app store.Application, result *SyncR
 	for _, link := range links {
 		byRemote[link.RemoteID] = link.IndexerID
 	}
-	byName, byBaseURL, err := s.mappingFor(ctx, desired)
+	byName, byBaseURL, err := s.mappingFor(ctx, desired, indexers)
 	if err != nil {
 		return fmt.Errorf("syncjob: %s: map indexers: %w", app.Name, err)
 	}
@@ -486,7 +486,7 @@ func (s *Service) Restore(ctx context.Context, applicationID, snapshotID int64) 
 	for _, link := range links {
 		byRemote[link.RemoteID] = link.IndexerID
 	}
-	byName, byBaseURL, err := s.mappingFor(ctx, desired)
+	byName, byBaseURL, err := s.mappingFor(ctx, desired, nil)
 	if err != nil {
 		return result, fmt.Errorf("syncjob: %s: map indexers: %w", app.Name, err)
 	}
@@ -512,11 +512,16 @@ func (s *Service) Restore(ctx context.Context, applicationID, snapshotID int64) 
 }
 
 // mappingFor maps the desired specs to local indexer ids by managed name and,
-// as a fallback, by Torznab base URL.
-func (s *Service) mappingFor(ctx context.Context, desired []appsync.IndexerSpec) (map[string]int64, map[string]int64, error) {
-	indexers, err := s.store.ListIndexers(ctx)
-	if err != nil {
-		return nil, nil, err
+// as a fallback, by Torznab base URL. A nil indexers slice lists them; the
+// sync path passes the list desiredIndexers already fetched, so one sync
+// reads the indexer table once instead of twice.
+func (s *Service) mappingFor(ctx context.Context, desired []appsync.IndexerSpec, indexers []store.Indexer) (map[string]int64, map[string]int64, error) {
+	if indexers == nil {
+		var err error
+		indexers, err = s.store.ListIndexers(ctx)
+		if err != nil {
+			return nil, nil, err
+		}
 	}
 	byName := make(map[string]int64, len(indexers))
 	byBaseURL := make(map[string]int64, len(indexers))
@@ -662,13 +667,13 @@ func (s *Service) applyActions(ctx context.Context, app store.Application, clien
 // The application tag filter is the parsed applications.tag_filter. An empty
 // filter means "all"; otherwise an indexer belongs to the app when it has at
 // least one of the labels. Matching is case-insensitive, like the tag labels.
-func (s *Service) desiredIndexers(ctx context.Context, indexarrKey string, app store.Application, client appsync.Client) ([]appsync.IndexerSpec, []int64, error) {
+func (s *Service) desiredIndexers(ctx context.Context, indexarrKey string, app store.Application, client appsync.Client) ([]appsync.IndexerSpec, []int64, []store.Indexer, error) {
 	kind := appsync.Kind(strings.ToLower(strings.TrimSpace(app.Kind)))
 	filter := splitTags(app.TagFilter)
 	selectedCategories := splitCategoryIDs(app.Categories)
 	indexers, err := s.store.ListIndexers(ctx)
 	if err != nil {
-		return nil, nil, fmt.Errorf("syncjob: list indexers: %w", err)
+		return nil, nil, nil, fmt.Errorf("syncjob: list indexers: %w", err)
 	}
 
 	labels := make([]string, 0)
@@ -685,7 +690,7 @@ func (s *Service) desiredIndexers(ctx context.Context, indexarrKey string, app s
 	}
 	tagIDs, err := resolveTagIDs(ctx, client, labels)
 	if err != nil {
-		return nil, nil, fmt.Errorf("syncjob: resolve tags: %w", err)
+		return nil, nil, nil, fmt.Errorf("syncjob: resolve tags: %w", err)
 	}
 
 	categories := make(map[string][]int)
@@ -701,13 +706,13 @@ func (s *Service) desiredIndexers(ctx context.Context, indexarrKey string, app s
 		}
 		slug := strings.TrimSpace(indexer.Slug)
 		if slug == "" {
-			return nil, nil, fmt.Errorf("syncjob: indexer %d has no slug", indexer.ID)
+			return nil, nil, nil, fmt.Errorf("syncjob: indexer %d has no slug", indexer.ID)
 		}
 		cats, ok := categories[indexer.DefinitionID]
 		if !ok {
 			cats, err = s.definitionCategories(ctx, indexer.DefinitionID)
 			if err != nil {
-				return nil, nil, err
+				return nil, nil, nil, err
 			}
 			categories[indexer.DefinitionID] = cats
 		}
@@ -765,7 +770,7 @@ func (s *Service) desiredIndexers(ctx context.Context, indexarrKey string, app s
 		specs = append(specs, spec)
 		ids = append(ids, indexer.ID)
 	}
-	return specs, ids, nil
+	return specs, ids, indexers, nil
 }
 
 // definitionCategories parses the stored definition and returns its standard

@@ -203,15 +203,10 @@ func (u *Unit3D) Download(ctx context.Context, item engine.Item) (engine.Payload
 	if err != nil {
 		return engine.Payload{}, redactError("unit3d: download", err, u.cfg.APIKey)
 	}
-	location := strings.TrimSpace(resp.Header.Get("Location"))
-	if resp.Status >= 300 && resp.Status < 400 {
-		if strings.HasPrefix(strings.ToLower(location), "magnet:") {
-			return engine.Payload{Magnet: location}, nil
-		}
-		return engine.Payload{}, fmt.Errorf("unit3d: download redirected without a magnet (HTTP %d)", resp.Status)
-	}
-	if resp.Status < 200 || resp.Status >= 300 {
-		return engine.Payload{}, fmt.Errorf("unit3d: download failed with HTTP status %d", resp.Status)
+	if payload, done, err := downloadRedirect("unit3d", resp); err != nil {
+		return engine.Payload{}, err
+	} else if done {
+		return payload, nil
 	}
 	return engine.Payload{
 		Body:        resp.Body,

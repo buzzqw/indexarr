@@ -4,6 +4,7 @@ import (
 	"database/sql/driver"
 	"regexp"
 	"sync"
+	"sync/atomic"
 
 	sqlite "modernc.org/sqlite"
 )
@@ -20,8 +21,14 @@ func init() {
 			if len(args) != 2 {
 				return int64(0), nil
 			}
-			pattern, _ := args[0].(string)
-			value, _ := args[1].(string)
+			pattern, ok := args[0].(string)
+			if !ok {
+				return int64(0), nil
+			}
+			value, ok := args[1].(string)
+			if !ok {
+				return int64(0), nil
+			}
 			compiled, err := compileRegex(pattern)
 			if err != nil {
 				// The web layer compiles and rejects invalid patterns before
@@ -38,26 +45,31 @@ func init() {
 	}
 }
 
-var (
-	regexCacheMu sync.Mutex
-	regexCache   = map[string]*regexp.Regexp{}
-)
+// The REGEXP function runs once per row, so the cache hit path must not
+// take a lock: a search over a large table used to serialise every row on
+// regexCacheMu. sync.Map gives a lock-free load for the common case; the
+// size bound is approximate (cleared wholesale past the cap).
+var regexCache sync.Map // string -> *regexp.Regexp
+
+var regexCacheSize atomic.Int64
 
 const regexCacheMax = 256
 
 func compileRegex(pattern string) (*regexp.Regexp, error) {
-	regexCacheMu.Lock()
-	defer regexCacheMu.Unlock()
-	if compiled, ok := regexCache[pattern]; ok {
-		return compiled, nil
+	if compiled, ok := regexCache.Load(pattern); ok {
+		return compiled.(*regexp.Regexp), nil
 	}
 	compiled, err := regexp.Compile(pattern)
 	if err != nil {
 		return nil, err
 	}
-	if len(regexCache) >= regexCacheMax {
-		regexCache = map[string]*regexp.Regexp{}
+	if regexCacheSize.Add(1) > regexCacheMax {
+		regexCache.Range(func(key, _ any) bool {
+			regexCache.Delete(key)
+			return true
+		})
+		regexCacheSize.Store(0)
 	}
-	regexCache[pattern] = compiled
-	return compiled, nil
+	actual, _ := regexCache.LoadOrStore(pattern, compiled)
+	return actual.(*regexp.Regexp), nil
 }

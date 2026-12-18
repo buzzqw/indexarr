@@ -434,7 +434,7 @@ func (s *Store) loadSettingsUncached(ctx context.Context) (Settings, error) {
 	// The channels live sealed in app_secrets. Opening them here keeps every
 	// caller on the same Settings value, while the plaintext never reaches the
 	// database. A missing row or a wrong master key leaves the field empty.
-	if s.vault != nil {
+	if s.vaultValue() != nil {
 		if value, ok := s.openAppSecret(ctx, AppSecretNotifyWebhook); ok {
 			out.NotifyWebhookURL = value
 		}
@@ -607,9 +607,9 @@ func (s *Store) SaveSettings(ctx context.Context, in Settings) error {
 		{AppSecretNotifyPushoverUser, KeyNotifyPushoverUser, strings.TrimSpace(in.NotifyPushoverUser)},
 		{AppSecretNotifySMTPPassword, KeyNotifySMTPPassword, in.NotifySMTPPassword},
 	}
-	if s.vault != nil {
+	if v := s.vaultValue(); v != nil {
 		for _, item := range secrets {
-			if err := saveSealedSetting(ctx, tx, s.vault, item.secret, item.value); err != nil {
+			if err := saveSealedSetting(ctx, tx, v, item.secret, item.value); err != nil {
 				return err
 			}
 		}

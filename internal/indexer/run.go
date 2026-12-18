@@ -52,7 +52,7 @@ func (m *Manager) Run(ctx context.Context, indexerID int64) (stats *RunStats, er
 			fmt.Errorf("indexer %s: parse config_json: %w", indexer.Slug, configErr))
 	}
 
-	if err := m.checkQueryLimit(ctx, indexer.ID); err != nil {
+	if err := m.checkQueryLimitRow(ctx, indexer); err != nil {
 		return stats, err
 	}
 
@@ -60,7 +60,7 @@ func (m *Manager) Run(ctx context.Context, indexerID int64) (stats *RunStats, er
 	if err != nil {
 		return stats, Internal("build the connector", err)
 	}
-	capture = newRunCapture(m.sampleSecrets(ctx, indexer.ID))
+	capture = newRunCapture(m.sampleSecretsForRow(indexer))
 	ctx = engine.WithResponseObserver(ctx, capture.observe)
 	ctx = engine.WithNormalizeObserver(ctx, func(observation engine.NormalizeObservation) {
 		if !observation.OK {

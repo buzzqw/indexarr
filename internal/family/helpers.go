@@ -13,12 +13,33 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/buzzqw/indexarr/internal/engine"
 )
 
 // secretQueryPattern matches credential-bearing query parameters. Connector
 // errors never carry raw URLs, but this is a second line of defence for
 // transport errors and API messages that quote a request.
 var secretQueryPattern = regexp.MustCompile(`(?i)(api[_-]?key|api[_-]?token|apikey|api_token|passkey|rsskey|authkey|token|secret)=([^&\s"'<>]+)`)
+
+// downloadRedirect classifies a download response shared by every family
+// connector: a redirect to a magnet is a complete payload (done), any
+// other redirect or a non-2xx status is an error. On a plain 2xx it
+// returns done=false and the caller builds its payload from the body,
+// because content type and filename rules differ per family.
+func downloadRedirect(label string, resp *engine.Response) (engine.Payload, bool, error) {
+	if resp.Status >= 300 && resp.Status < 400 {
+		location := strings.TrimSpace(resp.Header.Get("Location"))
+		if strings.HasPrefix(strings.ToLower(location), "magnet:") {
+			return engine.Payload{Magnet: location}, true, nil
+		}
+		return engine.Payload{}, false, fmt.Errorf("%s: download redirected without a magnet (HTTP %d)", label, resp.Status)
+	}
+	if resp.Status < 200 || resp.Status >= 300 {
+		return engine.Payload{}, false, fmt.Errorf("%s: download failed with HTTP status %d", label, resp.Status)
+	}
+	return engine.Payload{}, false, nil
+}
 
 // safeFilename turns a release title into a portable file name with ext.
 // Path separators and control characters are removed, runs of whitespace are

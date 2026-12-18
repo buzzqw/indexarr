@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/buzzqw/indexarr/internal/vault"
@@ -37,8 +38,10 @@ type Store struct {
 	path string
 	// vault seals and opens the settings-level secrets (notification
 	// channels). It is optional: a store without a vault keeps the legacy
-	// plaintext rows so tests and embedded uses still work.
-	vault *vault.Vault
+	// plaintext rows so tests and embedded uses still work. It is atomic
+	// because AttachVault can run (web.New) after background goroutines
+	// have started reading it.
+	vault atomic.Pointer[vault.Vault]
 	// counts caches the dashboard counters for a few seconds.
 	counts countsCache
 	// settingsCache holds the last LoadSettings snapshot for a few seconds:
@@ -109,6 +112,16 @@ func (s *Store) DB() *sql.DB { return s.db }
 
 // migrate creates the schema. Every statement is idempotent.
 func (s *Store) migrate() error {
+	// Refuse a database written by a newer binary: opening one and applying
+	// older statements could only corrupt a schema this build does not know.
+	if _, err := s.db.Exec(schemaMigrationsDDL); err != nil {
+		return fmt.Errorf("create schema_migrations: %w", err)
+	}
+	if version, err := s.schemaVersion(context.Background()); err != nil {
+		return err
+	} else if version > latestSchemaVersion {
+		return fmt.Errorf("store: database schema version %d is newer than this binary supports (%d); refusing to open it", version, latestSchemaVersion)
+	}
 	statements := []string{
 		`CREATE TABLE IF NOT EXISTS releases (
 			id                 INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -788,6 +801,13 @@ func (s *Store) migrate() error {
 	// after the numbered migrations.
 	for _, statement := range []string{
 		`CREATE INDEX IF NOT EXISTS releases_norm_title ON releases(norm_title)`,
+		// FindSameRelease filters by search_title plus a size range.
+		`CREATE INDEX IF NOT EXISTS releases_search_title_size
+			ON releases(search_title, size)`,
+		// The releases page sorted by seeders is a common view; without an
+		// index it sorted the whole visible cache.
+		`CREATE INDEX IF NOT EXISTS releases_visible_seeders_published
+			ON releases(hidden, seeders DESC, published_at DESC, id DESC)`,
 		`CREATE INDEX IF NOT EXISTS releases_ed2k ON releases(ed2k_hash)`,
 		`CREATE INDEX IF NOT EXISTS releases_hidden ON releases(hidden)`,
 		`CREATE INDEX IF NOT EXISTS releases_favorite ON releases(favorite)`,

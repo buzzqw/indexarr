@@ -267,6 +267,17 @@ func (m *Manager) Connector(ctx context.Context, indexerID int64) (engine.Connec
 	return connector, indexer, nil
 }
 
+// ConnectorForRow is Connector for callers that already hold the indexer
+// row (the live fan-out lists every indexer first): it skips the per-indexer
+// GetIndexer read.
+func (m *Manager) ConnectorForRow(ctx context.Context, indexer store.Indexer) (engine.Connector, error) {
+	connector, err := m.connectorFor(ctx, indexer)
+	if err != nil {
+		return nil, Internal("build the connector", err)
+	}
+	return connector, nil
+}
+
 // Invalidate drops the cached connector of one indexer.
 func (m *Manager) Invalidate(indexerID int64) {
 	m.mu.Lock()

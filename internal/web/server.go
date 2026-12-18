@@ -80,9 +80,12 @@ type lazyTemplateSet struct {
 }
 
 // get returns the compiled set for lang, compiling it on first use. Unknown
-// languages fall back to English, matching i18n.Detect.
+// languages fall back to English, matching i18n.Detect. A template set that
+// fails to compile (template.Must panics) leaves set nil; the cache then
+// serves English for that language instead of panicking on every request.
 func (l *lazyTemplateSet) get() *templateSet {
 	l.once.Do(func() {
+		defer func() { _ = recover() }()
 		l.set = compileTemplateSet(l.lang)
 	})
 	return l.set
@@ -96,13 +99,19 @@ func newTemplateCache() *templateCache {
 	}
 	// English is both the default and the fallback: compile it eagerly so the
 	// first request never pays for the whole UI and every fallback is ready.
-	cache.get(i18n.EN)
+	// A broken English set is fatal at startup: there is nothing to fall
+	// back to, and serving requests would only hide the defect.
+	if cache.get(i18n.EN) == nil {
+		panic("web: english templates failed to compile")
+	}
 	return cache
 }
 
 func (c *templateCache) get(lang i18n.Language) *templateSet {
 	if entry, ok := c.sets[lang]; ok {
-		return entry.get()
+		if set := entry.get(); set != nil {
+			return set
+		}
 	}
 	return c.sets[i18n.EN].get()
 }

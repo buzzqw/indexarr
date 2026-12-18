@@ -35,7 +35,7 @@ func (m *Manager) Health(ctx context.Context, indexerID int64) (HealthResult, er
 		result.Query, result.MinRows = healthPlan(parsed)
 	}
 
-	capture := newRunCapture(m.sampleSecrets(ctx, indexer.ID))
+	capture := newRunCapture(m.sampleSecretsForRow(indexer))
 	ctx = engine.WithResponseObserver(ctx, capture.observe)
 	ctx = engine.WithNormalizeObserver(ctx, func(observation engine.NormalizeObservation) {
 		if !observation.OK {

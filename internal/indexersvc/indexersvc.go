@@ -264,7 +264,9 @@ func (s *Service) Create(ctx context.Context, in Input) (store.Indexer, error) {
 			Nonce:      secret.nonce,
 			Ciphertext: secret.ciphertext,
 		}); err != nil {
-			_ = s.store.DeleteIndexer(ctx, id)
+			if rollbackErr := s.store.DeleteIndexer(ctx, id); rollbackErr != nil {
+				return store.Indexer{}, errors.Join(err, rollbackErr)
+			}
 			return store.Indexer{}, err
 		}
 	}

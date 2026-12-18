@@ -104,23 +104,33 @@ func (m *Manager) recordSample(ctx context.Context, indexerID int64, capture *ru
 // in config_json, so an installation that stores an API key or a feed URL
 // there is protected too.
 func (m *Manager) sampleSecrets(ctx context.Context, indexerID int64) []string {
+	if indexerID <= 0 {
+		return nil
+	}
+	indexer, err := m.store.GetIndexer(ctx, indexerID)
+	if err != nil {
+		return nil
+	}
+	return m.sampleSecretsForRow(indexer)
+}
+
+// sampleSecretsForRow is sampleSecrets for callers that already hold the
+// indexer row (the live fan-out, Search, Latest, runs): it saves one
+// GetIndexer read per request.
+func (m *Manager) sampleSecretsForRow(indexer store.Indexer) []string {
 	var out []string
-	if indexerID > 0 {
-		if indexer, err := m.store.GetIndexer(ctx, indexerID); err == nil {
-			if config, err := decodeConfig(indexer.ConfigJSON); err == nil {
-				for key, value := range config {
-					if !sensitiveSettingName(key) {
-						continue
-					}
-					if text := strings.TrimSpace(settingString(value)); len(text) >= 3 {
-						out = append(out, text)
-					}
-				}
+	if config, err := decodeConfig(indexer.ConfigJSON); err == nil {
+		for key, value := range config {
+			if !sensitiveSettingName(key) {
+				continue
+			}
+			if text := strings.TrimSpace(settingString(value)); len(text) >= 3 {
+				out = append(out, text)
 			}
 		}
 	}
 	m.mu.Lock()
-	if entry, ok := m.cache[indexerID]; ok {
+	if entry, ok := m.cache[indexer.ID]; ok {
 		out = append(out, entry.secrets...)
 	}
 	m.mu.Unlock()

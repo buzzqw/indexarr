@@ -183,6 +183,14 @@ func (m *Manager) checkQueryLimit(ctx context.Context, indexerID int64) error {
 	if err != nil {
 		return Internal("load indexer for the query limit", fmt.Errorf("indexer %d: %w", indexerID, err))
 	}
+	return m.checkQueryLimitRow(ctx, indexer)
+}
+
+// checkQueryLimitRow is checkQueryLimit for callers that already hold the
+// indexer row: the limit value comes from that row, the 24h count is still
+// queried fresh.
+func (m *Manager) checkQueryLimitRow(ctx context.Context, indexer store.Indexer) error {
+	indexerID := indexer.ID
 	if indexer.QueryLimit <= 0 {
 		return nil
 	}
@@ -278,7 +286,7 @@ func (m *Manager) Search(ctx context.Context, indexerID int64, req engine.Search
 		m.recordHistory(ctx, indexerID, "search", req.Query, statusFor(ctx, err), started, 0, err, stats)
 		return nil, err
 	}
-	capture := newRunCapture(m.sampleSecrets(ctx, indexer.ID))
+	capture := newRunCapture(m.sampleSecretsForRow(indexer))
 	ctx = engine.WithResponseObserver(ctx, capture.observe)
 	ctx = engine.WithNormalizeObserver(ctx, func(observation engine.NormalizeObservation) {
 		if !observation.OK {
@@ -368,7 +376,7 @@ func (m *Manager) Latest(ctx context.Context, indexerID int64, req engine.Latest
 		m.recordHistory(ctx, indexerID, "latest", "", statusFor(ctx, err), started, 0, err, stats)
 		return nil, err
 	}
-	capture := newRunCapture(m.sampleSecrets(ctx, indexer.ID))
+	capture := newRunCapture(m.sampleSecretsForRow(indexer))
 	ctx = engine.WithResponseObserver(ctx, capture.observe)
 	ctx = engine.WithNormalizeObserver(ctx, func(observation engine.NormalizeObservation) {
 		if !observation.OK {
@@ -418,7 +426,7 @@ func (m *Manager) Test(ctx context.Context, indexerID int64) (engine.TestResult,
 		m.recordHistory(ctx, indexerID, "test", "", statusFor(ctx, err), started, 0, err, stats)
 		return engine.TestResult{}, err
 	}
-	capture := newRunCapture(m.sampleSecrets(ctx, indexer.ID))
+	capture := newRunCapture(m.sampleSecretsForRow(indexer))
 	ctx = engine.WithResponseObserver(ctx, capture.observe)
 	ctx = engine.WithNormalizeObserver(ctx, func(observation engine.NormalizeObservation) {
 		if !observation.OK {

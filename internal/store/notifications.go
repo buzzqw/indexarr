@@ -30,11 +30,16 @@ const (
 // secrets. It is normally called once, right after Open. Calling it twice is
 // harmless and the last vault wins.
 func (s *Store) AttachVault(v *vault.Vault) {
-	s.vault = v
+	s.vault.Store(v)
 }
 
+// vaultValue returns the attached vault, or nil. It is the only read path:
+// the field is written by AttachVault, possibly while other goroutines use
+// the store.
+func (s *Store) vaultValue() *vault.Vault { return s.vault.Load() }
+
 // HasVault reports whether secrets can be sealed and opened.
-func (s *Store) HasVault() bool { return s != nil && s.vault != nil }
+func (s *Store) HasVault() bool { return s != nil && s.vaultValue() != nil }
 
 // PutAppSecret stores one sealed secret, replacing the previous value.
 func (s *Store) PutAppSecret(ctx context.Context, key string, nonce, ciphertext []byte) error {
@@ -75,10 +80,11 @@ func (s *Store) DeleteAppSecret(ctx context.Context, key string) error {
 }
 
 func (s *Store) sealAppSecret(ctx context.Context, key, plaintext string) error {
-	if s.vault == nil {
+	v := s.vaultValue()
+	if v == nil {
 		return errors.New("store: vault unavailable")
 	}
-	nonce, ciphertext, err := s.vault.Seal(plaintext)
+	nonce, ciphertext, err := v.Seal(plaintext)
 	if err != nil {
 		return fmt.Errorf("seal app secret %q: %w", key, err)
 	}
@@ -89,14 +95,15 @@ func (s *Store) sealAppSecret(ctx context.Context, key, plaintext string) error 
 // wrong master key is reported as false, never as an error that could leak the
 // ciphertext.
 func (s *Store) openAppSecret(ctx context.Context, key string) (string, bool) {
-	if s.vault == nil {
+	v := s.vaultValue()
+	if v == nil {
 		return "", false
 	}
 	nonce, ciphertext, err := s.GetAppSecret(ctx, key)
 	if err != nil {
 		return "", false
 	}
-	plaintext, err := s.vault.Open(nonce, ciphertext)
+	plaintext, err := v.Open(nonce, ciphertext)
 	if err != nil {
 		return "", false
 	}
@@ -107,7 +114,7 @@ func (s *Store) openAppSecret(ctx context.Context, key string) (string, bool) {
 // clear in the settings table into the sealed app_secrets table, then deletes
 // the plaintext rows. It is idempotent and does nothing without a vault.
 func (s *Store) MigrateSettingsSecrets(ctx context.Context) (int, error) {
-	if s.vault == nil {
+	if s.vaultValue() == nil {
 		return 0, nil
 	}
 	moved := 0
