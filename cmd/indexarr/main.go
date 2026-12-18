@@ -159,18 +159,32 @@ func main() {
 	if err != nil {
 		fatal(err)
 	}
-	defer st.Close()
+	databaseOpen := true
+	defer func() {
+		if databaseOpen {
+			_ = st.Close()
+		}
+	}()
 	key := prepareStore(st, secretVault, restored, levelVar, logger)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	// Every background goroutine that can touch the database or the network
+	// is tracked in this group, so shutdown can wait for it before the
+	// deferred st.Close() runs.
+	var maintenanceJobs sync.WaitGroup
+
 	// The old backups are plain .db files. Compress them once in the
 	// background so the next automatic backup is not the only small one; a
 	// file stays until its zip archive validates.
+	maintenanceJobs.Add(1)
 	go func() {
-		if count, err := backup.CompressExisting(cfg.DBPath); err != nil {
-			logger.Warn("old backup compression failed", "subsystem", "backup", "error", err)
+		defer maintenanceJobs.Done()
+		if count, err := backup.CompressExistingContext(ctx, cfg.DBPath); err != nil {
+			if ctx.Err() == nil {
+				logger.Warn("old backup compression failed", "subsystem", "backup", "error", err)
+			}
 		} else if count > 0 {
 			logger.Info("old backups compressed", "subsystem", "backup", "count", count)
 		}
@@ -223,10 +237,18 @@ func main() {
 	if indexerManager != nil {
 		// Close browser sessions nobody uses: a Cloudflare-protected indexer
 		// queried once would otherwise keep a Chromium alive for hours.
-		go indexerManager.StartSessionSweeper(ctx)
+		maintenanceJobs.Add(1)
+		go func() {
+			defer maintenanceJobs.Done()
+			indexerManager.StartSessionSweeper(ctx)
+		}()
 		// Searches a flood-limited site had not taken yet when the previous
 		// process stopped are sent again at the site's pace.
-		go indexerManager.ResumePendingSearches(ctx)
+		maintenanceJobs.Add(1)
+		go func() {
+			defer maintenanceJobs.Done()
+			indexerManager.ResumePendingSearches(ctx)
+		}()
 	}
 
 	indexerService, err := indexersvc.New(indexersvc.Config{
@@ -284,7 +306,6 @@ func main() {
 	// first pass starts shortly after boot (so a fresh upgrade cleans the
 	// existing rows) and repeats every six hours; the enrichment step then
 	// recovers the missing infohashes within a per-site budget.
-	var maintenanceJobs sync.WaitGroup
 	maintenanceJobs.Add(3)
 	go func() {
 		defer maintenanceJobs.Done()
@@ -377,7 +398,14 @@ func main() {
 
 	<-ctx.Done()
 	logger.Info("shutting down")
-	shutdown(httpServer, nativeRunner, syncService, healthChecker, indexerManager, routine, &maintenanceJobs, logger)
+	complete := shutdown(httpServer, nativeRunner, syncService, healthChecker, indexerManager, routine, &maintenanceJobs, logger)
+	if !complete {
+		// A stage overran the budget and its goroutine may still be inside
+		// the database. Closing the handle underneath it could cut a write in
+		// half; process exit releases the file instead.
+		logger.Warn("shutdown budget exceeded: leaving the database open for process exit")
+		databaseOpen = false
+	}
 	logger.Info("stopped")
 }
 

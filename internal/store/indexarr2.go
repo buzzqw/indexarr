@@ -674,6 +674,10 @@ func (s *Store) IndexerStates(ctx context.Context) (map[int64]IndexerState, erro
 // release keeps the best swarm values ever observed: a source with fewer
 // seeders never lowers them.
 func (s *Store) RecordReleaseSource(ctx context.Context, in ReleaseSource) error {
+	return recordReleaseSource(ctx, s.db, in)
+}
+
+func recordReleaseSource(ctx context.Context, q dbTX, in ReleaseSource) error {
 	now := time.Now()
 	first := in.FirstSeenAt
 	if first.IsZero() {
@@ -683,7 +687,7 @@ func (s *Store) RecordReleaseSource(ctx context.Context, in ReleaseSource) error
 	if last.IsZero() {
 		last = now
 	}
-	_, err := s.db.ExecContext(ctx, `
+	_, err := q.ExecContext(ctx, `
 		INSERT INTO release_sources(release_id, indexer_id, first_seen_at,
 			last_seen_at, seeders, leechers, download_ref)
 		VALUES(?, ?, ?, ?, ?, ?, ?)
@@ -698,7 +702,7 @@ func (s *Store) RecordReleaseSource(ctx context.Context, in ReleaseSource) error
 	if err != nil {
 		if strings.Contains(err.Error(), "FOREIGN KEY constraint failed") {
 			var exists int
-			lookupErr := s.db.QueryRowContext(ctx, `SELECT 1 FROM indexers WHERE id = ?`, in.IndexerID).Scan(&exists)
+			lookupErr := q.QueryRowContext(ctx, `SELECT 1 FROM indexers WHERE id = ?`, in.IndexerID).Scan(&exists)
 			if lookupErr == sql.ErrNoRows {
 				return ErrIndexerGone
 			}
@@ -708,7 +712,7 @@ func (s *Store) RecordReleaseSource(ctx context.Context, in ReleaseSource) error
 	// Keep the cached release row in sync with the healthiest source. The
 	// source row itself keeps its own counters, so per-indexer history is not
 	// lost.
-	if _, err := s.db.ExecContext(ctx, `
+	if _, err := q.ExecContext(ctx, `
 		UPDATE releases SET seeders = MAX(seeders, ?), leechers = MAX(leechers, ?),
 			last_seen_at = MAX(last_seen_at, ?)
 		WHERE id = ?`,

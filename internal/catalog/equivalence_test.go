@@ -13,10 +13,8 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -29,18 +27,6 @@ import (
 	"github.com/buzzqw/indexarr/internal/family"
 	"github.com/buzzqw/indexarr/internal/feed"
 )
-
-type rewriteTransport struct {
-	target *url.URL
-}
-
-func (t rewriteTransport) RoundTrip(request *http.Request) (*http.Response, error) {
-	clone := request.Clone(request.Context())
-	clone.URL.Scheme = t.target.Scheme
-	clone.URL.Host = t.target.Host
-	clone.Host = ""
-	return http.DefaultTransport.RoundTrip(clone)
-}
 
 func serveFile(t *testing.T, w http.ResponseWriter, name string) {
 	t.Helper()
@@ -89,16 +75,6 @@ func nativeConnectorFromDefinition(t *testing.T, def *definition.Definition, bas
 	return connector
 }
 
-func legacyClient(server *httptest.Server) *http.Client {
-	target, _ := url.Parse(server.URL)
-	return &http.Client{Transport: rewriteTransport{target: target}}
-}
-
-type releaseKey struct {
-	Title string
-	Hash  string
-}
-
 func normalizeTitle(raw string) string {
 	raw = strings.ToLower(raw)
 	raw = strings.NewReplacer(
@@ -118,106 +94,6 @@ func hashFromMagnet(magnet string) string {
 		value = value[:cut]
 	}
 	return strings.ToLower(strings.TrimSpace(value))
-}
-
-func assertSameReleases(t *testing.T, legacy []feed.Item, native []engine.Item) {
-	t.Helper()
-	legacySet := make(map[releaseKey]feed.Item, len(legacy))
-	for _, item := range legacy {
-		hash := strings.ToLower(item.InfoHash)
-		if hash == "" {
-			hash = hashFromMagnet(item.Magnet)
-		}
-		if hash == "" {
-			t.Errorf("legacy item %q has no infohash", item.Title)
-			continue
-		}
-		legacySet[releaseKey{normalizeTitle(item.Title), hash}] = item
-	}
-	nativeSet := make(map[releaseKey]engine.Item, len(native))
-	for _, item := range native {
-		hash := strings.ToLower(item.InfoHash)
-		if hash == "" {
-			hash = hashFromMagnet(item.Magnet)
-		}
-		if hash == "" {
-			t.Errorf("native item %q has no infohash", item.Title)
-			continue
-		}
-		nativeSet[releaseKey{normalizeTitle(item.Title), hash}] = item
-	}
-
-	if len(legacySet) != len(nativeSet) {
-		t.Fatalf("release sets differ: legacy=%d native=%d\nlegacy=%v\nnative=%v",
-			len(legacySet), len(nativeSet), legacySet, nativeSet)
-	}
-	t.Logf("equivalent releases: %d (legacy rows %d, native rows %d)", len(legacySet), len(legacy), len(native))
-	for key, legacyItem := range legacySet {
-		nativeItem, ok := nativeSet[key]
-		if !ok {
-			t.Errorf("native definition is missing %+v", key)
-			continue
-		}
-		// Categories are "compatible": when the legacy parser knows a numeric
-		// category, the native row must carry it. A legacy empty category (the
-		// HTML parsers mostly do not map one) imposes no constraint.
-		if strings.TrimSpace(legacyItem.Category) == "" {
-			continue
-		}
-		want, err := strconv.Atoi(legacyItem.Category)
-		if err != nil {
-			t.Errorf("legacy category %q is not numeric", legacyItem.Category)
-			continue
-		}
-		found := false
-		for _, got := range nativeItem.Categories {
-			if got == want {
-				found = true
-				break
-			}
-		}
-		if !found {
-			t.Errorf("%+v: legacy category %d, native categories %v", key, want, nativeItem.Categories)
-		}
-	}
-}
-
-func TestExtToEquivalence(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch {
-		case r.URL.Path == "/browse/":
-			serveFile(t, w, "extto/listing.html")
-		case strings.HasPrefix(r.URL.Path, "/post-detail/"):
-			serveFile(t, w, "extto/detail.html")
-		default:
-			http.NotFound(w, r)
-		}
-	}))
-	t.Cleanup(server.Close)
-
-	ctx := context.Background()
-	legacy, err := feed.FetchRSS(ctx, legacyClient(server),
-		"https://extto.org/browse/?filter=c=TV", feed.RequestOptions{})
-	if err != nil {
-		t.Fatalf("legacy FetchRSS: %v", err)
-	}
-	connector := nativeConnector(t, "extto", server.URL)
-	native, err := connector.Search(ctx, engine.SearchRequest{Mode: engine.ModeSearch})
-	if err != nil {
-		t.Fatalf("native Search: %v", err)
-	}
-	assertSameReleases(t, legacy, native)
-
-	payload, err := connector.Download(ctx, engine.Item{
-		Title:      "Yaga S01E02",
-		DetailsURL: server.URL + "/post-detail/95cbfa/yaga-s01e02/",
-	})
-	if err != nil {
-		t.Fatalf("Download(detail): %v", err)
-	}
-	if got := hashFromMagnet(payload.Magnet); got != "ec4e3af4d23a902bb617150cf8c9ff53ea8e01f6" {
-		t.Errorf("detail magnet hash = %q", got)
-	}
 }
 
 func TestTorrentGalaxyUploaderResolvesMagnet(t *testing.T) {
@@ -407,44 +283,6 @@ func TestFeedOnlyDetection(t *testing.T) {
 	}
 	if !parseDefinition(t, "extto").SearchUsesQuery() {
 		t.Error("extto has a real query search")
-	}
-}
-
-func TestCorsaroEquivalence(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch {
-		case r.URL.Path == "/index.php":
-			serveFile(t, w, "corsaro/listing.html")
-		case r.URL.Path == "/Ho_ucciso_Napoleone_-979378.html":
-			serveFile(t, w, "corsaro/detail.html")
-		default:
-			http.NotFound(w, r)
-		}
-	}))
-	t.Cleanup(server.Close)
-
-	ctx := context.Background()
-	legacy, err := feed.FetchRSS(ctx, legacyClient(server),
-		"https://ilcorsaroblu.org/index.php?page=torrents&category=0&active=0", feed.RequestOptions{})
-	if err != nil {
-		t.Fatalf("legacy FetchRSS: %v", err)
-	}
-	connector := nativeConnector(t, "corsaro", server.URL)
-	native, err := connector.Search(ctx, engine.SearchRequest{Mode: engine.ModeSearch})
-	if err != nil {
-		t.Fatalf("native Search: %v", err)
-	}
-	assertSameReleases(t, legacy, native)
-
-	payload, err := connector.Download(ctx, engine.Item{
-		Title:      "Ho ucciso Napoleone",
-		DetailsURL: server.URL + "/Ho_ucciso_Napoleone_-979378.html",
-	})
-	if err != nil {
-		t.Fatalf("Download(detail): %v", err)
-	}
-	if got := hashFromMagnet(payload.Magnet); got != "79eeef59fbfd34957df5fa2045fc97e49732b8fa" {
-		t.Errorf("detail magnet hash = %q", got)
 	}
 }
 

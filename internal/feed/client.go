@@ -30,19 +30,7 @@ type RequestOptions struct {
 	AllowPrivate bool
 }
 
-// getBody downloads a URL with a hard size cap and checks the status.
-func getBody(ctx context.Context, client *http.Client, rawURL string, opts RequestOptions) ([]byte, error) {
-	body, status, err := getBodyStatus(ctx, client, rawURL, opts)
-	if err != nil {
-		return nil, err
-	}
-	if status < 200 || status >= 300 {
-		return nil, describeHTTPError(status, body)
-	}
-	return body, nil
-}
-
-// getBodyStatus is getBody without the status check, for callers that want to
+// getBodyStatus downloads a URL with a hard size cap, for callers that want to
 // fall back after a specific status (the caps and /status probes).
 func getBodyStatus(ctx context.Context, client *http.Client, rawURL string, opts RequestOptions) ([]byte, int, error) {
 	if client == nil {
@@ -147,29 +135,4 @@ func newRequest(ctx context.Context, rawURL string, opts RequestOptions) (*http.
 		request.SetBasicAuth(opts.Username, opts.Password)
 	}
 	return request, nil
-}
-
-// withQuery merges values into an endpoint that may already carry a query
-// string (for example an API key pasted together with the URL).
-func withQuery(endpoint string, values url.Values) string {
-	parsed, err := url.Parse(endpoint)
-	if err != nil {
-		separator := "?"
-		if strings.Contains(endpoint, "?") {
-			separator = "&"
-		}
-		return endpoint + separator + values.Encode()
-	}
-	query := parsed.Query()
-	for key, list := range values {
-		if len(list) == 0 {
-			continue
-		}
-		query.Del(key)
-		for _, value := range list {
-			query.Add(key, value)
-		}
-	}
-	parsed.RawQuery = query.Encode()
-	return parsed.String()
 }

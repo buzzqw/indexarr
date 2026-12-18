@@ -180,9 +180,22 @@ func normalizeReleaseProtocol(protocol string) (string, error) {
 	}
 }
 
+// dbTX is the subset of *sql.DB and *sql.Tx used by the ingest helpers, so
+// the same statements run either autocommitted or inside one batch
+// transaction.
+type dbTX interface {
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}
+
 // UpsertRelease stores a release, merging it with an existing row that has the
 // same key or infohash. It reports whether the row is new.
 func (s *Store) UpsertRelease(ctx context.Context, rel *Release) (bool, error) {
+	return upsertRelease(ctx, s.db, rel)
+}
+
+func upsertRelease(ctx context.Context, q dbTX, rel *Release) (bool, error) {
 	if rel == nil || strings.TrimSpace(rel.DedupKey) == "" {
 		return false, errors.New("store: release without key")
 	}
@@ -212,7 +225,7 @@ func (s *Store) UpsertRelease(ctx context.Context, rel *Release) (bool, error) {
 	// so a live search cannot grow a second copy between cleanup passes.
 	rel.Ed2kHash = strings.ToLower(strings.TrimSpace(rel.Ed2kHash))
 	if strings.TrimSpace(rel.InfoHash) == "" && rel.Ed2kHash == "" {
-		if keeper, found, sameErr := s.FindSameRelease(ctx, rel); sameErr != nil {
+		if keeper, found, sameErr := findSameRelease(ctx, q, rel); sameErr != nil {
 			return false, sameErr
 		} else if found {
 			rel.DedupKey = keeper.DedupKey
@@ -222,7 +235,7 @@ func (s *Store) UpsertRelease(ctx context.Context, rel *Release) (bool, error) {
 	// stored for that file instead of creating a second row.
 	if rel.Ed2kHash != "" {
 		var existingKey string
-		err := s.db.QueryRowContext(ctx,
+		err := q.QueryRowContext(ctx,
 			`SELECT dedup_key FROM releases WHERE ed2k_hash = ? ORDER BY id LIMIT 1`, rel.Ed2kHash).Scan(&existingKey)
 		switch {
 		case err == nil:
@@ -243,7 +256,7 @@ func (s *Store) UpsertRelease(ctx context.Context, rel *Release) (bool, error) {
 	// creating a second row.
 	if rel.InfoHash != "" {
 		var existingKey string
-		err := s.db.QueryRowContext(ctx,
+		err := q.QueryRowContext(ctx,
 			`SELECT dedup_key FROM releases WHERE infohash = ? ORDER BY id LIMIT 1`, rel.InfoHash).Scan(&existingKey)
 		switch {
 		case err == nil:
@@ -266,7 +279,7 @@ func (s *Store) UpsertRelease(ctx context.Context, rel *Release) (bool, error) {
 	if rel.FreeleechKnown {
 		freeleech = boolInt(rel.Freeleech)
 	}
-	err = s.db.QueryRowContext(ctx, `
+	err = q.QueryRowContext(ctx, `
 		INSERT INTO releases(dedup_key, infohash, imdb_id, tmdb_id, tvdb_id, title,
 			norm_title, search_title, size, seeders, leechers, category, published_at,
 			guid, magnet, ed2k_link, ed2k_hash, torrent, torrent_size, torrent_fetched_at,
@@ -317,7 +330,11 @@ func (s *Store) UpsertRelease(ctx context.Context, rel *Release) (bool, error) {
 
 // ReleaseByInfoHash returns a release and whether it exists.
 func (s *Store) ReleaseByInfoHash(ctx context.Context, hash string) (Release, bool, error) {
-	row := s.db.QueryRowContext(ctx,
+	return releaseByInfoHash(ctx, s.db, hash)
+}
+
+func releaseByInfoHash(ctx context.Context, q dbTX, hash string) (Release, bool, error) {
+	row := q.QueryRowContext(ctx,
 		`SELECT `+releaseColumns+` FROM releases WHERE infohash = ? ORDER BY id LIMIT 1`, hash)
 	rel, err := scanRelease(row)
 	if errors.Is(err, sql.ErrNoRows) {

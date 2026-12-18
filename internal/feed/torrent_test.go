@@ -1,13 +1,9 @@
 package feed
 
 import (
-	"context"
 	"crypto/sha1"
 	"encoding/base32"
 	"encoding/hex"
-	"errors"
-	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
 )
@@ -71,73 +67,6 @@ func TestMagnetHashForms(t *testing.T) {
 	}
 	if got := MagnetFromHash(hash, "Some Name"); !strings.Contains(got, "dn=Some+Name") {
 		t.Errorf("MagnetFromHash = %q", got)
-	}
-}
-
-func TestFetchTorrent(t *testing.T) {
-	data := testTorrent()
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Query().Get("apikey") != "secret" {
-			t.Errorf("apikey = %q", r.URL.Query().Get("apikey"))
-		}
-		w.Header().Set("Content-Type", "application/x-bittorrent")
-		_, _ = w.Write(data)
-	}))
-	defer server.Close()
-
-	body, hash, err := FetchTorrent(context.Background(), server.Client(), server.URL, TorrentRequest{
-		APIKey:    "secret",
-		UserAgent: "test-agent",
-		MaxBytes:  1 << 20,
-	})
-	if err != nil {
-		t.Fatalf("FetchTorrent: %v", err)
-	}
-	if string(body) != string(data) {
-		t.Error("body differs")
-	}
-	want, _ := InfoHash(data)
-	if hash != want {
-		t.Errorf("hash = %s, want %s", hash, want)
-	}
-}
-
-func TestFetchTorrentSizeLimit(t *testing.T) {
-	data := testTorrent()
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write(data)
-	}))
-	defer server.Close()
-	if _, _, err := FetchTorrent(context.Background(), server.Client(), server.URL, TorrentRequest{MaxBytes: 10}); err == nil {
-		t.Fatal("expected the size limit to reject the torrent")
-	}
-}
-
-func TestFetchTorrentRejectsHTML(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte("<html>login</html>"))
-	}))
-	defer server.Close()
-	_, _, err := FetchTorrent(context.Background(), server.Client(), server.URL, TorrentRequest{MaxBytes: 1 << 20})
-	if err == nil {
-		t.Fatal("expected a non-torrent body to be rejected")
-	}
-}
-
-func TestFetchTorrentMagnetRedirect(t *testing.T) {
-	magnet := "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&dn=Show"
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		http.Redirect(w, r, magnet, http.StatusFound)
-	}))
-	defer server.Close()
-
-	_, _, err := FetchTorrent(context.Background(), server.Client(), server.URL, TorrentRequest{})
-	var magnetErr *MagnetRedirectError
-	if !errors.As(err, &magnetErr) {
-		t.Fatalf("FetchTorrent error = %v, want MagnetRedirectError", err)
-	}
-	if magnetErr.Magnet != magnet {
-		t.Errorf("magnet = %q", magnetErr.Magnet)
 	}
 }
 

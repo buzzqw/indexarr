@@ -87,6 +87,96 @@ func BenchmarkUpsertRelease(b *testing.B) {
 	})
 }
 
+// BenchmarkIngestReleases compares the old per-release write path (upsert,
+// provenance and file list, each autocommitted) with IngestBatch, one
+// transaction per 64 releases. Both store the same data: a release, its
+// source and two file names.
+func BenchmarkIngestReleases(b *testing.B) {
+	const batchSize = 64
+	ctx := context.Background()
+	files := []store.ReleaseFile{
+		{Path: "Sample.Movie.2024.1080p.mkv", Size: 1_400_000_000},
+		{Path: "Sample.nfo", Size: 2_048},
+	}
+	newStore := func(b *testing.B, dbName string) *store.Store {
+		b.Helper()
+		st, err := store.Open(filepath.Join(b.TempDir(), dbName))
+		if err != nil {
+			b.Fatalf("Open: %v", err)
+		}
+		b.Cleanup(func() { _ = st.Close() })
+		if _, err := st.DB().ExecContext(ctx, `
+			INSERT INTO definitions(id, schema_version, family, state, origin, author, body, hash, updated_at)
+			VALUES('bench-def', 1, 'torznab', 'stabile', 'local', 'bench', 'schema: 1', 'bench', 0)
+			ON CONFLICT(id) DO NOTHING`); err != nil {
+			b.Fatalf("seed definition: %v", err)
+		}
+		if _, err := st.CreateIndexer(ctx, store.Indexer{
+			DefinitionID: "bench-def", Protocol: "torrent", Slug: "bench-ingest", Name: "Bench", Enabled: true,
+		}); err != nil {
+			b.Fatalf("CreateIndexer: %v", err)
+		}
+		return st
+	}
+
+	b.Run("per_item", func(b *testing.B) {
+		st := newStore(b, "ingest-item.db")
+		indexers, err := st.ListIndexers(ctx)
+		if err != nil {
+			b.Fatalf("ListIndexers: %v", err)
+		}
+		indexerID := indexers[0].ID
+		b.ReportAllocs()
+		b.ResetTimer()
+		for i := 0; i < b.N; i++ {
+			for j := 0; j < batchSize; j++ {
+				release := benchRelease(i*batchSize + j)
+				if _, err := st.UpsertRelease(ctx, &release); err != nil {
+					b.Fatalf("UpsertRelease: %v", err)
+				}
+				if err := st.RecordReleaseSource(ctx, store.ReleaseSource{
+					ReleaseID: release.ID, IndexerID: indexerID,
+					Seeders: release.Seeders, Leechers: release.Leechers,
+				}); err != nil {
+					b.Fatalf("RecordReleaseSource: %v", err)
+				}
+				if err := st.ReplaceReleaseFiles(ctx, release.ID, files); err != nil {
+					b.Fatalf("ReplaceReleaseFiles: %v", err)
+				}
+			}
+		}
+		b.ReportMetric(float64(b.Elapsed().Nanoseconds())/float64(b.N*batchSize), "ns/release")
+	})
+
+	b.Run("batch_64", func(b *testing.B) {
+		st := newStore(b, "ingest-batch.db")
+		indexers, err := st.ListIndexers(ctx)
+		if err != nil {
+			b.Fatalf("ListIndexers: %v", err)
+		}
+		indexerID := indexers[0].ID
+		requests := make([]store.IngestRequest, batchSize)
+		b.ReportAllocs()
+		b.ResetTimer()
+		for i := 0; i < b.N; i++ {
+			for j := range requests {
+				release := benchRelease(i*batchSize + j)
+				requests[j] = store.IngestRequest{
+					Release: &release,
+					Source: &store.ReleaseSource{
+						IndexerID: indexerID, Seeders: release.Seeders, Leechers: release.Leechers,
+					},
+					Files: files,
+				}
+			}
+			if _, err := st.IngestBatch(ctx, requests); err != nil {
+				b.Fatalf("IngestBatch: %v", err)
+			}
+		}
+		b.ReportMetric(float64(b.Elapsed().Nanoseconds())/float64(b.N*batchSize), "ns/release")
+	})
+}
+
 // BenchmarkSearchReleases covers the queries the Torznab endpoint and the web
 // UI issue: no query (dashboard/recent), a trigram FTS query, and the common
 // source+category+seeders filter combination.

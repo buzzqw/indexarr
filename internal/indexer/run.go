@@ -143,6 +143,7 @@ func (m *Manager) Run(ctx context.Context, indexerID int64) (stats *RunStats, er
 	}
 	matcher := store.NewBlocklistMatcher(rules)
 	seen := make(map[string]struct{}, len(items))
+	pending := make([]pendingRelease, 0, ingestBatchSize)
 	pass := &torrentPass{
 		indexer:         indexer,
 		config:          config,
@@ -154,6 +155,15 @@ func (m *Manager) Run(ctx context.Context, indexerID int64) (stats *RunStats, er
 		payloadBytes:    &payloadBytes,
 		storedSource:    storedSource,
 		smartfeedSource: smartfeedSource,
+		pending:         &pending,
+	}
+	flushPending := func() error {
+		if len(pending) == 0 {
+			return nil
+		}
+		err := m.flushRunPending(ctx, pass, pending)
+		pending = pending[:0]
+		return err
 	}
 
 	indexerProtocol := engine.Protocol(strings.ToLower(strings.TrimSpace(indexer.Protocol)))
@@ -180,21 +190,27 @@ func (m *Manager) Run(ctx context.Context, indexerID int64) (stats *RunStats, er
 		itemUsenet := item.Protocol == engine.ProtocolUsenet || (usenet && item.Protocol == "")
 		if itemUsenet {
 			usenetItems++
-			if err := m.runUsenetItem(ctx, indexer, item, stats, seen, matcher, runRules, &payloadBytes); err != nil {
+			if err := m.runUsenetItem(ctx, indexer, item, stats, seen, matcher, runRules, &payloadBytes, &pending); err != nil {
 				return stats, err
 			}
-			continue
-		}
-		if item.Protocol == engine.ProtocolEd2k || (ed2k && item.Protocol == "") {
-			if err := m.runEd2kItem(ctx, indexer, item, stats, seen, matcher, runRules); err != nil {
+		} else if item.Protocol == engine.ProtocolEd2k || (ed2k && item.Protocol == "") {
+			if err := m.runEd2kItem(ctx, indexer, item, stats, seen, matcher, runRules, &pending); err != nil {
 				return stats, err
 			}
-			continue
+		} else {
+			torrentItems++
+			if err := m.runTorrentItem(ctx, pass, item); err != nil {
+				return stats, err
+			}
 		}
-		torrentItems++
-		if err := m.runTorrentItem(ctx, pass, item); err != nil {
-			return stats, err
+		if len(pending) >= ingestBatchSize {
+			if err := flushPending(); err != nil {
+				return stats, err
+			}
 		}
+	}
+	if err := flushPending(); err != nil {
+		return stats, err
 	}
 
 	if indexer.DefinitionID == "rss" && usenetItems > 0 && torrentItems == 0 && indexer.Protocol != "usenet" {
@@ -225,6 +241,8 @@ type torrentPass struct {
 	pairLoaded    bool
 	hasNativePair bool
 	nativePair    store.Indexer
+	// pending is the queue written in batches by the run loop.
+	pending *[]pendingRelease
 }
 
 // runTorrentItem stores one torrent release: identity and filters first, then
@@ -411,51 +429,29 @@ func (m *Manager) runTorrentItem(ctx context.Context, pass *torrentPass, item en
 		}
 	}
 
-	isNew, skipped, storeErr := m.upsertReleaseRetry(ctx, release)
-	if storeErr != nil {
-		return Internal("store release",
-			fmt.Errorf("indexer %s: store release %q: %w", indexer.Slug, item.Title, storeErr))
-	}
-	if skipped {
-		return nil
-	}
-	if isNew {
-		stats.New++
-	} else {
-		stats.Updated++
-	}
+	var files []store.ReleaseFile
 	if len(torrent) > 0 {
 		if meta, metaErr := feed.ParseTorrent(torrent); metaErr == nil && len(meta.Files) > 0 {
-			files := make([]store.ReleaseFile, 0, len(meta.Files))
+			files = make([]store.ReleaseFile, 0, len(meta.Files))
 			for _, file := range meta.Files {
 				files = append(files, store.ReleaseFile{Path: file.Path, Size: file.Size})
 			}
-			if filesErr := m.store.ReplaceReleaseFiles(ctx, release.ID, files); filesErr != nil {
-				m.logger.Warn("indexer: store torrent file names",
-					"indexer", indexer.Slug, "release_id", release.ID,
-					"error", m.redact(indexer.ID, filesErr.Error()))
-			}
 		}
 	}
-
-	if provenanceErr := m.store.RecordReleaseSource(ctx, store.ReleaseSource{
-		ReleaseID:   release.ID,
-		IndexerID:   indexer.ID,
-		FirstSeenAt: release.FirstSeenAt,
-		LastSeenAt:  release.LastSeenAt,
-		Seeders:     item.Seeders,
-		Leechers:    item.Leechers,
-		DownloadRef: downloadRef,
-	}); provenanceErr != nil {
-		m.logger.Warn("indexer: record release source",
-			"indexer", indexer.Slug,
-			"release_id", release.ID,
-			"error", m.redact(indexer.ID, provenanceErr.Error()))
-	}
-
-	if len(stats.Items) < maxRunItems {
-		stats.Items = append(stats.Items, item)
-	}
+	itemCopy := item
+	*pass.pending = append(*pass.pending, pendingRelease{
+		release: release,
+		source: store.ReleaseSource{
+			IndexerID:   indexer.ID,
+			FirstSeenAt: release.FirstSeenAt,
+			LastSeenAt:  release.LastSeenAt,
+			Seeders:     item.Seeders,
+			Leechers:    item.Leechers,
+			DownloadRef: downloadRef,
+		},
+		files:   files,
+		runItem: &itemCopy,
+	})
 	return nil
 }
 
@@ -463,7 +459,8 @@ func (m *Manager) runTorrentItem(ctx context.Context, pass *torrentPass, item en
 // the identity and the downloaded .nzb (or an opaque, vault-sealed download
 // reference) is the link the Newznab API later serves.
 func (m *Manager) runUsenetItem(ctx context.Context, indexer store.Indexer, item engine.Item, stats *RunStats,
-	seen map[string]struct{}, matcher *store.BlocklistMatcher, rules runFilter, payloadBytes *int64) error {
+	seen map[string]struct{}, matcher *store.BlocklistMatcher, rules runFilter, payloadBytes *int64,
+	pending *[]pendingRelease) error {
 	item.Protocol = engine.ProtocolUsenet
 	guid := strings.TrimSpace(item.GUID)
 	downloadURL := strings.TrimSpace(item.DownloadURL)
@@ -600,38 +597,19 @@ func (m *Manager) runUsenetItem(ctx context.Context, indexer store.Indexer, item
 		LastSeenAt:     now,
 	}
 
-	isNew, skipped, storeErr := m.upsertReleaseRetry(ctx, release)
-	if storeErr != nil {
-		return Internal("store release",
-			fmt.Errorf("indexer %s: store release %q: %w", indexer.Slug, item.Title, storeErr))
-	}
-	if skipped {
-		return nil
-	}
-	if isNew {
-		stats.New++
-	} else {
-		stats.Updated++
-	}
-
-	if provenanceErr := m.store.RecordReleaseSource(ctx, store.ReleaseSource{
-		ReleaseID:   release.ID,
-		IndexerID:   indexer.ID,
-		FirstSeenAt: release.FirstSeenAt,
-		LastSeenAt:  release.LastSeenAt,
-		Seeders:     item.Seeders,
-		Leechers:    item.Leechers,
-		DownloadRef: downloadRef,
-	}); provenanceErr != nil {
-		m.logger.Warn("indexer: record release source",
-			"indexer", indexer.Slug,
-			"release_id", release.ID,
-			"error", m.redact(indexer.ID, provenanceErr.Error()))
-	}
-
-	if len(stats.Items) < maxRunItems {
-		stats.Items = append(stats.Items, item)
-	}
+	itemCopy := item
+	*pending = append(*pending, pendingRelease{
+		release: release,
+		source: store.ReleaseSource{
+			IndexerID:   indexer.ID,
+			FirstSeenAt: release.FirstSeenAt,
+			LastSeenAt:  release.LastSeenAt,
+			Seeders:     item.Seeders,
+			Leechers:    item.Leechers,
+			DownloadRef: downloadRef,
+		},
+		runItem: &itemCopy,
+	})
 	return nil
 }
 
@@ -641,7 +619,8 @@ func (m *Manager) runUsenetItem(ctx context.Context, indexer store.Indexer, item
 // behind a sealed reference and the grab path opens it later, exactly like a
 // Usenet release without an .nzb.
 func (m *Manager) runEd2kItem(ctx context.Context, indexer store.Indexer, item engine.Item, stats *RunStats,
-	seen map[string]struct{}, matcher *store.BlocklistMatcher, rules runFilter) error {
+	seen map[string]struct{}, matcher *store.BlocklistMatcher, rules runFilter,
+	pending *[]pendingRelease) error {
 	item.Protocol = engine.ProtocolEd2k
 	link := strings.TrimSpace(item.Ed2k)
 	guid := strings.TrimSpace(item.GUID)
@@ -709,37 +688,18 @@ func (m *Manager) runEd2kItem(ctx context.Context, indexer store.Indexer, item e
 		LastSeenAt:     now,
 	}
 
-	isNew, skipped, storeErr := m.upsertReleaseRetry(ctx, release)
-	if storeErr != nil {
-		return Internal("store release",
-			fmt.Errorf("indexer %s: store release %q: %w", indexer.Slug, item.Title, storeErr))
-	}
-	if skipped {
-		return nil
-	}
-	if isNew {
-		stats.New++
-	} else {
-		stats.Updated++
-	}
-
-	if provenanceErr := m.store.RecordReleaseSource(ctx, store.ReleaseSource{
-		ReleaseID:   release.ID,
-		IndexerID:   indexer.ID,
-		FirstSeenAt: release.FirstSeenAt,
-		LastSeenAt:  release.LastSeenAt,
-		Seeders:     item.Seeders,
-		Leechers:    item.Leechers,
-	}); provenanceErr != nil {
-		m.logger.Warn("indexer: record release source",
-			"indexer", indexer.Slug,
-			"release_id", release.ID,
-			"error", m.redact(indexer.ID, provenanceErr.Error()))
-	}
-
-	if len(stats.Items) < maxRunItems {
-		stats.Items = append(stats.Items, item)
-	}
+	itemCopy := item
+	*pending = append(*pending, pendingRelease{
+		release: release,
+		source: store.ReleaseSource{
+			IndexerID:   indexer.ID,
+			FirstSeenAt: release.FirstSeenAt,
+			LastSeenAt:  release.LastSeenAt,
+			Seeders:     item.Seeders,
+			Leechers:    item.Leechers,
+		},
+		runItem: &itemCopy,
+	})
 	return nil
 }
 

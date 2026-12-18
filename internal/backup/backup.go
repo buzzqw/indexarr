@@ -164,6 +164,12 @@ func ZipDatabase(ctx context.Context, st *store.Store, target string) error {
 // It is safe to run at every start: once the directory holds only .zip files
 // it does nothing. A file is deleted only after its zip archive validates.
 func CompressExisting(dbPath string) (int, error) {
+	return CompressExistingContext(context.Background(), dbPath)
+}
+
+// CompressExistingContext is CompressExisting with a cancellation point
+// between files, so shutdown does not wait for every old backup.
+func CompressExistingContext(ctx context.Context, dbPath string) (int, error) {
 	dir := Dir(dbPath)
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -174,6 +180,9 @@ func CompressExisting(dbPath string) (int, error) {
 	}
 	compressed := 0
 	for _, entry := range entries {
+		if ctx.Err() != nil {
+			return compressed, ctx.Err()
+		}
 		if entry.IsDir() || !strings.HasSuffix(strings.ToLower(entry.Name()), dbSuffix) {
 			continue
 		}

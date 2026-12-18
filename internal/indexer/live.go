@@ -2,7 +2,6 @@ package indexer
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"regexp"
 	"sort"
@@ -970,6 +969,15 @@ func liveQueryPresent(req LiveQuery) bool {
 // download reference that the existing resolver opens at grab time.
 func (m *Manager) storeLiveItems(ctx context.Context, indexer store.Indexer, items []engine.Item, matcher *store.BlocklistMatcher) (int, error) {
 	stored := 0
+	var pending []pendingRelease
+	flush := func() (bool, error) {
+		if len(pending) == 0 {
+			return false, nil
+		}
+		stop, err := m.flushLiveIngest(ctx, indexer, pending, &stored)
+		pending = pending[:0]
+		return stop, err
+	}
 	seen := make(map[string]struct{}, len(items))
 	for _, raw := range items {
 		if ctx.Err() != nil {
@@ -1031,27 +1039,23 @@ func (m *Manager) storeLiveItems(ctx context.Context, indexer store.Indexer, ite
 				FirstSeenAt:    now,
 				LastSeenAt:     now,
 			}
-			if _, skipped, err := m.upsertReleaseRetry(ctx, release); err != nil {
-				return stored, Internal("store a live result", err)
-			} else if skipped {
-				continue
-			}
-			if err := m.store.RecordReleaseSource(ctx, store.ReleaseSource{
-				ReleaseID:   release.ID,
-				IndexerID:   indexer.ID,
-				FirstSeenAt: release.FirstSeenAt,
-				LastSeenAt:  release.LastSeenAt,
-				Seeders:     item.Seeders,
-				Leechers:    item.Leechers,
-			}); err != nil {
-				if errors.Is(err, store.ErrIndexerGone) {
-					m.logger.Debug("live search: indexer deleted during search; provenance discarded",
-						"indexer", indexer.Slug)
-					break
+			pending = append(pending, pendingRelease{
+				release: release,
+				source: store.ReleaseSource{
+					IndexerID:   indexer.ID,
+					FirstSeenAt: release.FirstSeenAt,
+					LastSeenAt:  release.LastSeenAt,
+					Seeders:     item.Seeders,
+					Leechers:    item.Leechers,
+				},
+			})
+			if len(pending) >= ingestBatchSize {
+				if stop, flushErr := flush(); flushErr != nil {
+					return stored, flushErr
+				} else if stop {
+					return stored, nil
 				}
-				m.logger.Warn("live search: provenance", "indexer", indexer.Slug, "error", err)
 			}
-			stored++
 			continue
 		}
 		// A row of an eD2k source with no link at all is a topic whose page
@@ -1114,28 +1118,29 @@ func (m *Manager) storeLiveItems(ctx context.Context, indexer store.Indexer, ite
 			FirstSeenAt:    now,
 			LastSeenAt:     now,
 		}
-		if _, skipped, err := m.upsertReleaseRetry(ctx, release); err != nil {
-			return stored, Internal("store a live result", err)
-		} else if skipped {
-			continue
-		}
-		if err := m.store.RecordReleaseSource(ctx, store.ReleaseSource{
-			ReleaseID:   release.ID,
-			IndexerID:   indexer.ID,
-			FirstSeenAt: release.FirstSeenAt,
-			LastSeenAt:  release.LastSeenAt,
-			Seeders:     item.Seeders,
-			Leechers:    item.Leechers,
-			DownloadRef: downloadRef,
-		}); err != nil {
-			if errors.Is(err, store.ErrIndexerGone) {
-				m.logger.Debug("live search: indexer deleted during search; provenance discarded",
-					"indexer", indexer.Slug)
-				break
+		pending = append(pending, pendingRelease{
+			release: release,
+			source: store.ReleaseSource{
+				IndexerID:   indexer.ID,
+				FirstSeenAt: release.FirstSeenAt,
+				LastSeenAt:  release.LastSeenAt,
+				Seeders:     item.Seeders,
+				Leechers:    item.Leechers,
+				DownloadRef: downloadRef,
+			},
+		})
+		if len(pending) >= ingestBatchSize {
+			if stop, flushErr := flush(); flushErr != nil {
+				return stored, flushErr
+			} else if stop {
+				return stored, nil
 			}
-			m.logger.Warn("live search: provenance", "indexer", indexer.Slug, "error", err)
 		}
-		stored++
+	}
+	if stop, flushErr := flush(); flushErr != nil {
+		return stored, flushErr
+	} else if stop {
+		return stored, nil
 	}
 	if stored > 0 {
 		m.store.InvalidateCounts()

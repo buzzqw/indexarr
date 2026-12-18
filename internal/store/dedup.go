@@ -41,11 +41,15 @@ type HashlessSource struct {
 // carries a different infohash. A release with an infohash is matched by hash
 // only: the caller already has the strongest identity.
 func (s *Store) FindSameRelease(ctx context.Context, rel *Release) (Release, bool, error) {
+	return findSameRelease(ctx, s.db, rel)
+}
+
+func findSameRelease(ctx context.Context, q dbTX, rel *Release) (Release, bool, error) {
 	if rel == nil || strings.TrimSpace(rel.Title) == "" || rel.Size <= 0 {
 		return Release{}, false, nil
 	}
 	if hash := strings.TrimSpace(rel.InfoHash); hash != "" {
-		return s.ReleaseByInfoHash(ctx, strings.ToLower(hash))
+		return releaseByInfoHash(ctx, q, strings.ToLower(hash))
 	}
 	// An eD2k file has its own identity: never fold it into a torrent or
 	// usenet row that happens to share title and size.
@@ -60,7 +64,7 @@ func (s *Store) FindSameRelease(ctx context.Context, rel *Release) (Release, boo
 	upper := int64(float64(rel.Size) * (1 + dedup.DefaultSizeTolerance))
 	// Only keeper metadata is consumed here, so the light column set keeps
 	// the torrent/payload BLOBs in the overflow pages out of this hot path.
-	rows, err := s.db.QueryContext(ctx, `
+	rows, err := q.QueryContext(ctx, `
 		SELECT `+releaseListColumns+` FROM releases
 		WHERE search_title = ? AND size BETWEEN ? AND ?
 		ORDER BY CASE WHEN infohash <> '' THEN 0 ELSE 1 END, id`, title, lower, upper)

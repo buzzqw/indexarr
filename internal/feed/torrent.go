@@ -1,14 +1,10 @@
 package feed
 
 import (
-	"context"
 	"crypto/sha1"
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"io"
-	"net/http"
-	"net/url"
 	"strconv"
 	"strings"
 )
@@ -117,123 +113,6 @@ func parseBencodeValueDepth(data []byte, pos, depth int) (int, error) {
 		_, end, err := parseBencodeString(data, pos)
 		return end, err
 	}
-}
-
-// TorrentRequest describes one .torrent download.
-type TorrentRequest struct {
-	APIKey    string
-	UserAgent string
-	Username  string
-	Password  string
-	MaxBytes  int64
-}
-
-// FetchTorrent downloads a .torrent file with a hard size limit and returns
-// its bytes together with the infohash.
-// MagnetRedirectError means the download URL answered with a redirect to a
-// magnet link instead of a .torrent file. Prowlarr and some trackers expose
-// such proxy URLs; the caller can store the magnet directly.
-type MagnetRedirectError struct {
-	Magnet string
-}
-
-func (e *MagnetRedirectError) Error() string {
-	return "torrent URL redirected to a magnet link"
-}
-
-func FetchTorrent(ctx context.Context, client *http.Client, rawURL string, opts TorrentRequest) ([]byte, string, error) {
-	if client == nil {
-		client = http.DefaultClient
-	}
-	rawURL = strings.TrimSpace(rawURL)
-	parsed, err := url.Parse(rawURL)
-	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") {
-		return nil, "", fmt.Errorf("invalid torrent URL %q", rawURL)
-	}
-	sourceURL := parsed.String()
-	if opts.APIKey != "" {
-		query := parsed.Query()
-		if query.Get("apikey") == "" && query.Get("passkey") == "" {
-			query.Set("apikey", opts.APIKey)
-			parsed.RawQuery = query.Encode()
-			sourceURL = parsed.String()
-		}
-	}
-	request, err := newRequest(ctx, sourceURL, RequestOptions{
-		UserAgent: opts.UserAgent,
-		APIKey:    opts.APIKey,
-		Username:  opts.Username,
-		Password:  opts.Password,
-	})
-	if err != nil {
-		return nil, "", err
-	}
-	// A download proxy may redirect to a magnet link. Stop before the transport
-	// rejects the non-HTTP scheme and report the magnet to the caller.
-	probe := *client
-	magnetRedirect := ""
-	probe.CheckRedirect = func(req *http.Request, via []*http.Request) error {
-		if strings.HasPrefix(strings.ToLower(req.URL.String()), "magnet:") {
-			magnetRedirect = req.URL.String()
-			return http.ErrUseLastResponse
-		}
-		if len(via) >= 10 {
-			return errors.New("stopped after 10 redirects")
-		}
-		return nil
-	}
-	response, err := probe.Do(request)
-	if err != nil {
-		return nil, "", fmt.Errorf("%s", redactSecrets(err.Error()))
-	}
-	defer response.Body.Close()
-	if magnetRedirect != "" {
-		return nil, "", &MagnetRedirectError{Magnet: magnetRedirect}
-	}
-	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		body, _ := io.ReadAll(io.LimitReader(response.Body, 64<<10))
-		return nil, "", describeHTTPError(response.StatusCode, body)
-	}
-	maxBytes := opts.MaxBytes
-	if maxBytes <= 0 {
-		maxBytes = 8 << 20
-	}
-	body, err := io.ReadAll(io.LimitReader(response.Body, maxBytes+1))
-	if err != nil {
-		return nil, "", err
-	}
-	if int64(len(body)) > maxBytes {
-		return nil, "", fmt.Errorf("torrent larger than %d bytes", maxBytes)
-	}
-	hash, err := InfoHash(body)
-	if err != nil {
-		return nil, "", fmt.Errorf("downloaded file is not a torrent: %w", err)
-	}
-	return body, hash, nil
-}
-
-// resolveRedirectMagnet follows at most one redirect from a manager proxy URL
-// and returns the magnet it points to, when there is one.
-func resolveRedirectMagnet(ctx context.Context, client *http.Client, rawURL string, opts RequestOptions) string {
-	if client == nil || !strings.HasPrefix(strings.ToLower(rawURL), "http") {
-		return ""
-	}
-	probe := *client
-	probe.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	request, err := newRequest(ctx, rawURL, opts)
-	if err != nil {
-		return ""
-	}
-	response, err := probe.Do(request)
-	if err != nil {
-		return ""
-	}
-	_ = response.Body.Close()
-	location := response.Header.Get("Location")
-	if strings.HasPrefix(strings.ToLower(location), "magnet:") {
-		return location
-	}
-	return ""
 }
 
 // TorrentInfo is the metadata indexarr reads from a .torrent file. Name and

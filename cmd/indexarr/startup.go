@@ -268,7 +268,7 @@ func startAppSync(ctx context.Context, st *store.Store, secretVault *vault.Vault
 // the global budget. The stages below used to have no bound at all, so a long
 // maintenance pass could keep SIGTERM pending until the supervisor killed the
 // process mid-write.
-func waitBounded(done <-chan struct{}, name string, wait func(), logger *slog.Logger) {
+func waitBounded(done <-chan struct{}, name string, wait func(), logger *slog.Logger) bool {
 	finished := make(chan struct{})
 	go func() {
 		defer close(finished)
@@ -276,8 +276,10 @@ func waitBounded(done <-chan struct{}, name string, wait func(), logger *slog.Lo
 	}()
 	select {
 	case <-finished:
+		return true
 	case <-done:
 		logger.Warn("shutdown: stage timed out", "stage", name)
+		return false
 	}
 }
 
@@ -285,9 +287,12 @@ func waitBounded(done <-chan struct{}, name string, wait func(), logger *slog.Lo
 // background jobs to finish their current pass inside one overall budget, and
 // closes the FlareSolverr browsers owned by the cached connectors: a stopped
 // indexarr must not leave Chromium running behind it.
+// shutdown returns true when every stage finished inside the overall budget;
+// false means some goroutine may still be using the database and the caller
+// must not close it underneath.
 func shutdown(httpServer *http.Server, nativeRunner *native.Runner, syncService *syncjob.Service,
 	healthChecker *health.Checker, indexerManager *indexer.Manager, routine *upkeep.Routine,
-	jobs *sync.WaitGroup, logger *slog.Logger) {
+	jobs *sync.WaitGroup, logger *slog.Logger) bool {
 	totalCtx, totalCancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer totalCancel()
 	shutdownCtx, cancel := context.WithTimeout(totalCtx, 15*time.Second)
@@ -298,24 +303,26 @@ func shutdown(httpServer *http.Server, nativeRunner *native.Runner, syncService 
 	// The maintenance pass and the background jobs hold the same database:
 	// wait for them before the manager closes the sessions and the deferred
 	// st.Close() runs, so a VACUUM or a merge is never cut off mid-write.
+	complete := true
 	if routine != nil {
-		waitBounded(totalCtx.Done(), "maintenance", routine.Wait, logger)
+		complete = waitBounded(totalCtx.Done(), "maintenance", routine.Wait, logger) && complete
 	}
 	if jobs != nil {
-		waitBounded(totalCtx.Done(), "background jobs", jobs.Wait, logger)
+		complete = waitBounded(totalCtx.Done(), "background jobs", jobs.Wait, logger) && complete
 	}
 	if nativeRunner != nil {
-		waitBounded(totalCtx.Done(), "scheduler", nativeRunner.Wait, logger)
+		complete = waitBounded(totalCtx.Done(), "scheduler", nativeRunner.Wait, logger) && complete
 	}
 	if syncService != nil {
-		waitBounded(totalCtx.Done(), "app sync", syncService.Wait, logger)
+		complete = waitBounded(totalCtx.Done(), "app sync", syncService.Wait, logger) && complete
 	}
 	if healthChecker != nil {
-		waitBounded(totalCtx.Done(), "health", healthChecker.Wait, logger)
+		complete = waitBounded(totalCtx.Done(), "health", healthChecker.Wait, logger) && complete
 	}
 	if indexerManager != nil {
 		sessionCtx, sessionCancel := context.WithTimeout(totalCtx, 10*time.Second)
 		indexerManager.CloseAll(sessionCtx)
 		sessionCancel()
 	}
+	return complete
 }

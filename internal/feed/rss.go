@@ -2,12 +2,8 @@ package feed
 
 import (
 	"bytes"
-	"context"
 	"encoding/xml"
-	"errors"
 	"fmt"
-	"net/http"
-	"net/url"
 	"strconv"
 	"strings"
 
@@ -293,77 +289,6 @@ func itemsFromAtom(doc atomDocument) []Item {
 		})
 	}
 	return items
-}
-
-// FetchRSS downloads and parses a feed. If the URL is an HTML page, it first
-// looks for a feed embedded in the page and then for an RSS/Atom link; only
-// when neither exists does it report that the URL is not a feed.
-func FetchRSS(ctx context.Context, client *http.Client, rawURL string, opts RequestOptions) ([]Item, error) {
-	parsed, err := url.Parse(strings.TrimSpace(rawURL))
-	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") {
-		return nil, fmt.Errorf("invalid feed URL %q", rawURL)
-	}
-	body, err := getBody(ctx, client, rawURL, opts)
-	if err != nil {
-		return nil, err
-	}
-	// ext.to and TorrentGalaxy are HTML listings with dedicated parsers, not
-	// RSS feeds; they are matched by host and parsed before the feed decoder.
-	if site := htmlSiteForURL(parsed); site != siteNone && LooksLikeHTML(body) {
-		return fetchHTMLListing(ctx, client, parsed, body, opts, site)
-	}
-	items, parseErr := ParseRSS(body)
-	if parseErr == nil {
-		return items, nil
-	}
-	if !errors.Is(parseErr, ErrHTMLPage) {
-		return nil, parseErr
-	}
-
-	if embedded := extractEmbeddedFeed(body); embedded != nil {
-		if items, err := ParseRSS(embedded); err == nil {
-			return items, nil
-		}
-	}
-
-	candidates := discoverFeedURLs(body, parsed)
-	var lastErr error
-	for _, candidate := range candidates {
-		candidateBody, err := getBody(ctx, client, candidate, opts)
-		if err != nil {
-			lastErr = err
-			continue
-		}
-		items, err := ParseRSS(candidateBody)
-		if err == nil {
-			return items, nil
-		}
-		if errors.Is(err, ErrHTMLPage) {
-			if embedded := extractEmbeddedFeed(candidateBody); embedded != nil {
-				if items, embeddedErr := ParseRSS(embedded); embeddedErr == nil {
-					return items, nil
-				}
-			}
-		}
-		lastErr = err
-	}
-	if len(candidates) > 0 {
-		if lastErr != nil {
-			return nil, fmt.Errorf("%s returned HTML; %d feed link(s) found but none could be read: %w",
-				hostLabel(rawURL), len(candidates), lastErr)
-		}
-		return nil, fmt.Errorf("%s returned HTML; feed links were found but none was a readable feed", hostLabel(rawURL))
-	}
-	return nil, htmlFeedProblem(rawURL, body, opts.FlareSolverr != "")
-}
-
-// TestRSS downloads a feed and reports how many items it contains.
-func TestRSS(ctx context.Context, client *http.Client, rawURL string, opts RequestOptions) (string, error) {
-	items, err := FetchRSS(ctx, client, rawURL, opts)
-	if err != nil {
-		return "", err
-	}
-	return fmt.Sprintf("Feed reachable, %d item(s)", len(items)), nil
 }
 
 func atoiUnknown(raw string) int64 {

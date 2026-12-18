@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"strings"
 	"time"
@@ -29,6 +30,15 @@ func (s *Store) ReplaceReleaseFiles(ctx context.Context, releaseID int64, files 
 		return err
 	}
 	defer tx.Rollback()
+	if err := replaceReleaseFilesTx(ctx, tx, releaseID, files); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// replaceReleaseFilesTx runs the file-list replacement on an existing
+// transaction (a batch ingest or the single-release wrapper above).
+func replaceReleaseFilesTx(ctx context.Context, tx *sql.Tx, releaseID int64, files []ReleaseFile) error {
 	if _, err := tx.ExecContext(ctx, `DELETE FROM release_files_fts WHERE release_id = ?`, releaseID); err != nil {
 		return fmt.Errorf("store: clear file FTS: %w", err)
 	}
@@ -62,7 +72,7 @@ func (s *Store) ReplaceReleaseFiles(ctx context.Context, releaseID int64, files 
 			break
 		}
 	}
-	return tx.Commit()
+	return nil
 }
 
 // TorrentWithoutFiles is a release payload waiting for the file-list backfill.
