@@ -120,7 +120,7 @@ func Parent(id int) int {
 	return id - id%1000
 }
 
-// Groups returns the top-level categories, each followed by its children.
+// Group is a top-level category with its children.
 type Group struct {
 	Top      Category
 	Children []Category

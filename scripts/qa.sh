@@ -20,12 +20,12 @@ fi
 echo "==> go vet"
 go vet ./...
 
-# staticcheck is advisory for now: the ST1005 error-string style findings are
-# a naming convention decision, but real issues (deprecations, dead code)
-# must stay visible in every QA run.
-echo "==> staticcheck (advisory)"
+# staticcheck is a gate: the ST1005 error-string style findings are excluded
+# in staticcheck.conf (a naming convention decision), every other finding
+# (dead code, deprecated APIs, real bugs) must fail QA.
+echo "==> staticcheck"
 if command -v staticcheck >/dev/null 2>&1; then
-  staticcheck ./... || echo "WARN: staticcheck reported findings (see above)"
+  staticcheck ./...
 else
   echo "NOTE: staticcheck not installed, skipped"
 fi

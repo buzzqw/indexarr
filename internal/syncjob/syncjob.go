@@ -91,10 +91,30 @@ type Service struct {
 	// initialDelay is a field so tests can shorten the startup delay.
 	initialDelay time.Duration
 
-	// mu serialises syncs. Without it a manual sync and the periodic ticker
-	// could both decide that an indexer is missing and add it twice.
-	mu sync.Mutex
-	wg sync.WaitGroup
+	// Per-application locks serialise syncs of the same application without
+	// blocking other applications: without them a manual sync and the
+	// periodic ticker could both decide that an indexer is missing and add
+	// it twice. Different applications are independent and can run together.
+	locksMu sync.Mutex
+	locks   map[int64]*sync.Mutex
+	wg      sync.WaitGroup
+}
+
+// lockApplication serialises operations on one application and returns the
+// unlock function.
+func (s *Service) lockApplication(applicationID int64) func() {
+	s.locksMu.Lock()
+	if s.locks == nil {
+		s.locks = make(map[int64]*sync.Mutex)
+	}
+	mu, ok := s.locks[applicationID]
+	if !ok {
+		mu = &sync.Mutex{}
+		s.locks[applicationID] = mu
+	}
+	s.locksMu.Unlock()
+	mu.Lock()
+	return mu.Unlock
 }
 
 // New validates cfg and returns a Service.
@@ -146,8 +166,8 @@ func defaultClient(app store.Application, apiKey string) (appsync.Client, error)
 // the returned error are the same value on failure. A disabled application is
 // left completely untouched.
 func (s *Service) SyncApp(ctx context.Context, applicationID int64) (SyncResult, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	unlock := s.lockApplication(applicationID)
+	defer unlock()
 
 	result := SyncResult{ApplicationID: applicationID}
 	app, err := s.store.GetApplication(ctx, applicationID)
@@ -225,11 +245,20 @@ func (s *Service) SyncAll(ctx context.Context) []SyncResult {
 		s.logger.Error("syncjob: list applications", "error", err)
 		return nil
 	}
-	results := make([]SyncResult, 0, len(apps))
-	for _, app := range apps {
-		result, _ := s.SyncApp(ctx, app.ID)
-		results = append(results, result)
+	results := make([]SyncResult, len(apps))
+	const workers = 4
+	sem := make(chan struct{}, workers)
+	var wg sync.WaitGroup
+	for i := range apps {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			results[i], _ = s.SyncApp(ctx, apps[i].ID)
+		}(i)
 	}
+	wg.Wait()
 	return results
 }
 
@@ -403,8 +432,8 @@ func (s *Service) recordSnapshot(ctx context.Context, appID int64, reason string
 // SnapshotApp stores a manual snapshot of the application's current indexer
 // list. It is the "save a checkpoint now" action of the App page.
 func (s *Service) SnapshotApp(ctx context.Context, applicationID int64) (int64, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	unlock := s.lockApplication(applicationID)
+	defer unlock()
 
 	app, err := s.store.GetApplication(ctx, applicationID)
 	if err != nil {
@@ -429,8 +458,8 @@ func (s *Service) SnapshotApp(ctx context.Context, applicationID int64) (int64, 
 // snapshot. Operator-created indexers are never touched. A before-restore
 // snapshot is taken first, so a restore is itself reversible.
 func (s *Service) Restore(ctx context.Context, applicationID, snapshotID int64) (result SyncResult, err error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	unlock := s.lockApplication(applicationID)
+	defer unlock()
 
 	result = SyncResult{ApplicationID: applicationID}
 	app, err := s.store.GetApplication(ctx, applicationID)
@@ -551,6 +580,45 @@ func normalizeSpecURL(raw string) string {
 
 // applyActions performs add, update and delete in a deterministic order and
 // records the outcome. A failure on one indexer never aborts the others.
+// syncActionWorkers bounds the parallel HTTP calls of one sync: the actions
+// target distinct remote ids, so they are independent, and a handful of
+// workers already hides most of the per-call latency.
+const syncActionWorkers = 6
+
+// runActionWorkers runs fn for every index 0..total-1 with at most
+// syncActionWorkers calls in flight and returns one error per index.
+func runActionWorkers(ctx context.Context, total int, fn func(context.Context, int) error) []error {
+	errs := make([]error, total)
+	if total == 0 {
+		return errs
+	}
+	jobs := make(chan int, total)
+	for i := 0; i < total; i++ {
+		jobs <- i
+	}
+	close(jobs)
+	workers := syncActionWorkers
+	if workers > total {
+		workers = total
+	}
+	var wg sync.WaitGroup
+	for w := 0; w < workers; w++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := range jobs {
+				if err := ctx.Err(); err != nil {
+					errs[i] = err
+					continue
+				}
+				errs[i] = fn(ctx, i)
+			}
+		}()
+	}
+	wg.Wait()
+	return errs
+}
+
 func (s *Service) applyActions(ctx context.Context, app store.Application, client appsync.Client,
 	actions []appsync.Action, links []store.AppIndexer,
 	byName, byBaseURL, byRemote map[string]int64, desiredIDs map[int64]bool,
@@ -564,12 +632,33 @@ func (s *Service) applyActions(ctx context.Context, app store.Application, clien
 	}
 	failedDeletes := make(map[string]bool)
 
+	var adds []appsync.Action
+	var updates []appsync.Action
+	var deletes []appsync.Action
 	for _, action := range actions {
-		if action.Kind != appsync.ActionAdd {
-			continue
+		switch action.Kind {
+		case appsync.ActionAdd:
+			adds = append(adds, action)
+		case appsync.ActionUpdate:
+			updates = append(updates, action)
+		case appsync.ActionDelete:
+			deletes = append(deletes, action)
 		}
-		created, err := client.AddIndexer(ctx, action.Spec)
-		if err != nil {
+	}
+
+	// Adds, updates and deletes still run in that order, but the HTTP calls
+	// of each phase run concurrently. Store updates are applied afterwards in
+	// action order, so the result counters and the first error stay
+	// deterministic. Deletes stay in their own phase after the adds and the
+	// updates, as before.
+	created := make([]appsync.RemoteIndexer, len(adds))
+	addErrs := runActionWorkers(ctx, len(adds), func(ctx context.Context, i int) error {
+		var err error
+		created[i], err = client.AddIndexer(ctx, adds[i].Spec)
+		return err
+	})
+	for i, action := range adds {
+		if err := addErrs[i]; err != nil {
 			remember(fmt.Errorf("syncjob: %s: add %q: %w", app.Name, action.Spec.Name, err))
 			result.Skipped++
 			continue
@@ -582,7 +671,7 @@ func (s *Service) applyActions(ctx context.Context, app store.Application, clien
 		if err := s.store.UpsertAppIndexer(ctx, store.AppIndexer{
 			ApplicationID: app.ID,
 			IndexerID:     indexerID,
-			RemoteID:      strconv.Itoa(created.ID),
+			RemoteID:      strconv.Itoa(created[i].ID),
 			SyncedHash:    appsync.SpecHash(action.Spec),
 		}); err != nil {
 			remember(fmt.Errorf("syncjob: %s: record added indexer: %w", app.Name, err))
@@ -591,12 +680,14 @@ func (s *Service) applyActions(ctx context.Context, app store.Application, clien
 		result.Added++
 	}
 
-	for _, action := range actions {
-		if action.Kind != appsync.ActionUpdate {
-			continue
-		}
-		updated, err := client.UpdateIndexer(ctx, action.RemoteID, action.Spec)
-		if err != nil {
+	updatedRows := make([]appsync.RemoteIndexer, len(updates))
+	updateErrs := runActionWorkers(ctx, len(updates), func(ctx context.Context, i int) error {
+		var err error
+		updatedRows[i], err = client.UpdateIndexer(ctx, updates[i].RemoteID, updates[i].Spec)
+		return err
+	})
+	for i, action := range updates {
+		if err := updateErrs[i]; err != nil {
 			remember(fmt.Errorf("syncjob: %s: update %q: %w", app.Name, action.Spec.Name, err))
 			result.Skipped++
 			continue
@@ -607,8 +698,8 @@ func (s *Service) applyActions(ctx context.Context, app store.Application, clien
 			continue
 		}
 		remoteID := action.RemoteID
-		if updated.ID > 0 {
-			remoteID = updated.ID
+		if updatedRows[i].ID > 0 {
+			remoteID = updatedRows[i].ID
 		}
 		if err := s.store.UpsertAppIndexer(ctx, store.AppIndexer{
 			ApplicationID: app.ID,
@@ -622,11 +713,11 @@ func (s *Service) applyActions(ctx context.Context, app store.Application, clien
 		result.Updated++
 	}
 
-	for _, action := range actions {
-		if action.Kind != appsync.ActionDelete {
-			continue
-		}
-		if err := client.DeleteIndexer(ctx, action.RemoteID); err != nil {
+	deleteErrs := runActionWorkers(ctx, len(deletes), func(ctx context.Context, i int) error {
+		return client.DeleteIndexer(ctx, deletes[i].RemoteID)
+	})
+	for i, action := range deletes {
+		if err := deleteErrs[i]; err != nil {
 			remember(fmt.Errorf("syncjob: %s: delete indexer %d: %w", app.Name, action.RemoteID, err))
 			failedDeletes[strconv.Itoa(action.RemoteID)] = true
 			result.Skipped++

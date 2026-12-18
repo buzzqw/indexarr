@@ -5,32 +5,26 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"regexp"
 	"strings"
 	"time"
 
 	"github.com/buzzqw/indexarr/internal/engine"
+	"github.com/buzzqw/indexarr/internal/logsafe"
 	"github.com/buzzqw/indexarr/internal/notify"
 	"github.com/buzzqw/indexarr/internal/store"
 )
 
-// credentialPattern masks the query parameters that regularly carry tracker
-// credentials in transport errors.
-var credentialPattern = regexp.MustCompile(`(?i)(apikey|api_key|api_token|passkey|token|password)=([^&\s"']+)`)
-
-func redactQuerySecrets(text string) string {
-	return credentialPattern.ReplaceAllString(text, "$1=***")
-}
-
 // redactValues masks every known secret value longer than a couple of
 // characters, so a connector error cannot echo credentials.
 func redactValues(text string, values []string) string {
+	usable := make([]string, 0, len(values))
 	for _, value := range values {
 		if len(value) >= 3 {
-			text = strings.ReplaceAll(text, value, "[redacted]")
+			usable = append(usable, value)
 		}
 	}
-	return redactQuerySecrets(text)
+	text = logsafe.ReplaceSecrets(text, "[redacted]", usable...)
+	return logsafe.MaskQueryParameters(text, "***")
 }
 
 // redactedError keeps the original error for errors.Is/As while exposing a

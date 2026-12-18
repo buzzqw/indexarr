@@ -517,13 +517,34 @@ func (m *Manager) closeConnectorAsync(connector engine.Connector) {
 // connectorFor loads the definition, builds the settings map and returns the
 // cached or freshly built connector.
 func (m *Manager) connectorFor(ctx context.Context, indexer store.Indexer) (engine.Connector, error) {
+	// On a cache hit only the stored fingerprint and timestamp are needed:
+	// reading the definition body and hashing it on every live worker cost a
+	// query with the body on the hottest path.
+	hash, updatedAt, metaErr := m.store.DefinitionMeta(ctx, indexer.DefinitionID)
+	if metaErr != nil {
+		return nil, fmt.Errorf("indexer %s: load definition %q: %w", indexer.Slug, indexer.DefinitionID, metaErr)
+	}
+	if strings.TrimSpace(hash) != "" {
+		key := connectorKeyHash(hash, updatedAt, indexer)
+		m.mu.Lock()
+		if entry, ok := m.cache[indexer.ID]; ok && entry.key == key {
+			m.mu.Unlock()
+			return entry.connector, nil
+		}
+		m.mu.Unlock()
+	}
 	def, err := m.store.GetDefinition(ctx, indexer.DefinitionID)
 	if err != nil {
 		return nil, fmt.Errorf("indexer %s: load definition %q: %w", indexer.Slug, indexer.DefinitionID, err)
 	}
+	// Old rows may carry no stored hash; fall back to hashing the body.
+	fingerprint := strings.TrimSpace(def.Hash)
+	if fingerprint == "" {
+		fingerprint = definition.Fingerprint([]byte(def.Body))
+	}
 	// The key carries the definition fingerprint, so a cached connector was
 	// built from this exact body: the YAML is parsed only on a miss.
-	key := connectorKey(def, indexer)
+	key := connectorKeyHash(fingerprint, def.UpdatedAt, indexer)
 	m.mu.Lock()
 	if entry, ok := m.cache[indexer.ID]; ok && entry.key == key {
 		m.mu.Unlock()
@@ -693,10 +714,18 @@ func connectorName(parsed *definition.Definition, def store.Definition) string {
 }
 
 func connectorKey(def store.Definition, indexer store.Indexer) string {
+	fingerprint := strings.TrimSpace(def.Hash)
+	if fingerprint == "" {
+		fingerprint = definition.Fingerprint([]byte(def.Body))
+	}
+	return connectorKeyHash(fingerprint, def.UpdatedAt, indexer)
+}
+
+func connectorKeyHash(fingerprint string, defUpdatedAt time.Time, indexer store.Indexer) string {
 	var b strings.Builder
-	b.WriteString(definition.Fingerprint([]byte(def.Body)))
+	b.WriteString(fingerprint)
 	b.WriteByte('|')
-	b.WriteString(strconv.FormatInt(def.UpdatedAt.UnixNano(), 10))
+	b.WriteString(strconv.FormatInt(defUpdatedAt.UnixNano(), 10))
 	b.WriteByte('|')
 	b.WriteString(strconv.FormatInt(indexer.UpdatedAt.UnixNano(), 10))
 	b.WriteByte('|')

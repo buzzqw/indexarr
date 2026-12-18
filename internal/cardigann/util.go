@@ -4,6 +4,8 @@ import (
 	"net/url"
 	"sort"
 	"strings"
+
+	"github.com/buzzqw/indexarr/internal/logsafe"
 )
 
 // slugify is the same normalisation the rest of indexarr uses for ids and
@@ -126,25 +128,7 @@ func isLoginCredentialName(name string) bool {
 // from text. Longer values go first so a secret containing another one is
 // removed whole.
 func redactSecrets(text string, secrets ...string) string {
-	unique := make(map[string]bool, len(secrets)*3)
-	var values []string
-	for _, secret := range secrets {
-		if secret == "" {
-			continue
-		}
-		for _, candidate := range []string{secret, url.QueryEscape(secret), url.PathEscape(secret)} {
-			if candidate == "" || unique[candidate] {
-				continue
-			}
-			unique[candidate] = true
-			values = append(values, candidate)
-		}
-	}
-	sort.Slice(values, func(i, j int) bool { return len(values[i]) > len(values[j]) })
-	for _, value := range values {
-		text = strings.ReplaceAll(text, value, "[redacted]")
-	}
-	return text
+	return logsafe.ReplaceSecrets(text, "[redacted]", secrets...)
 }
 
 // sanitizeURL removes userinfo, query and fragment so a URL is safe in a

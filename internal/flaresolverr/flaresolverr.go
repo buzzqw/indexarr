@@ -118,7 +118,10 @@ func Fetch(ctx context.Context, client *http.Client, endpoint, rawURL string, op
 		timeout = DefaultTimeout
 	}
 	if client == nil {
-		client = http.DefaultClient
+		// No timeout-less http.DefaultClient fallback: the request already
+		// carries its own context deadline, and the client keeps the same
+		// bound even if a caller passes a background context.
+		client = &http.Client{Timeout: timeout + 15*time.Second}
 	}
 	requestBody := map[string]any{
 		"cmd":        "request.get",

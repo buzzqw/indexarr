@@ -277,7 +277,6 @@ func DefaultSettings() Settings {
 	}
 }
 
-// DefaultInterval is the scheduler interval when a source does not override it.
 // SeedersTTL is how old a provenance row must be before the refresh job
 // queries the source again.
 func (s Settings) SeedersTTL() time.Duration {

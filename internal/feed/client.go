@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/buzzqw/indexarr/internal/flaresolverr"
 )
@@ -34,7 +35,9 @@ type RequestOptions struct {
 // fall back after a specific status (the caps and /status probes).
 func getBodyStatus(ctx context.Context, client *http.Client, rawURL string, opts RequestOptions) ([]byte, int, error) {
 	if client == nil {
-		client = http.DefaultClient
+		// Never fall back to http.DefaultClient: it has no timeout, so a
+		// stalled endpoint would hold the caller until its own context ends.
+		client = &http.Client{Timeout: 30 * time.Second}
 	}
 	request, err := newRequest(ctx, rawURL, opts)
 	if err != nil {

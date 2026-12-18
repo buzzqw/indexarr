@@ -1,7 +1,6 @@
-// Package feed implements the input side of indexarr: RSS/Atom parsing, the
-// Torznab client, Prowlarr's JSON search API and .torrent handling. It has no
-// dependency on the database, so every parser can be tested against a fake
-// HTTP server.
+// Package feed implements the input side of indexarr: RSS/Atom parsing, feed
+// discovery and .torrent handling. It has no dependency on the database, so
+// every parser can be tested against a fake HTTP server.
 package feed
 
 import (
@@ -10,12 +9,11 @@ import (
 	"encoding/hex"
 	"fmt"
 	"net/url"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
-	"github.com/buzzqw/indexarr/internal/smartfeed"
+	"github.com/buzzqw/indexarr/internal/logsafe"
 )
 
 // Item is one normalised search result, whatever the source protocol was.
@@ -92,8 +90,8 @@ func MagnetFromHash(hash, title string) string {
 	return magnet
 }
 
-// LooksLikeTorrentURL reports whether an RSS link/enclosure is a .torrent
-// download rather than a link to a web page or a media file.
+// LooksLikeNZBURL reports whether an RSS link/enclosure is an .nzb download
+// rather than a link to a web page or a torrent.
 func LooksLikeNZBURL(raw string, contentType string) bool {
 	lowerType := strings.ToLower(strings.TrimSpace(contentType))
 	if strings.Contains(lowerType, "nzb") {
@@ -228,14 +226,6 @@ func firstNonEmpty(values ...string) string {
 	return ""
 }
 
-func atoi(raw string) int64 {
-	value, err := strconv.ParseInt(strings.TrimSpace(raw), 10, 64)
-	if err != nil || value < 0 {
-		return 0
-	}
-	return value
-}
-
 func describeHTTPError(status int, body []byte) error {
 	text := strings.TrimSpace(string(body))
 	if text == "" {
@@ -247,195 +237,18 @@ func describeHTTPError(status int, body []byte) error {
 	return fmt.Errorf("HTTP %d: %s", status, redactSecrets(text))
 }
 
-var (
-	secretPattern = regexp.MustCompile(`(?i)(apikey|api_key|passkey|rsskey|authkey|token|secret)=([^&\s"']+)`)
-	urlPattern    = regexp.MustCompile(`(?i)https?://[^\s"'<>]+`)
-)
+// The redaction implementation lives in internal/logsafe; these wrappers keep
+// the historical feed API for the callers and tests that use it.
+func redactSecrets(text string) string { return logsafe.RedactTransport(text) }
 
-// redactSecrets removes the credentials that net/http puts in transport error
-// messages (the URL is included verbatim) before an error reaches the log, the
-// run history or the web interface. Besides query parameters it masks long
-// secret-like path segments, which is how many trackers embed rsskeys and
-// passkeys (for example /rss/<hex>).
-func redactSecrets(text string) string {
-	text = secretPattern.ReplaceAllString(text, "$1=***")
-	return urlPattern.ReplaceAllStringFunc(text, redactURLPath)
-}
+// RedactText makes arbitrary response text safe to store.
+func RedactText(text string, secrets []string) string { return logsafe.RedactText(text, secrets) }
 
-// RedactText makes arbitrary response text safe to store: every known secret
-// value is removed first, then the usual URL query parameters and opaque path
-// segments are masked. It suits a raw sample body that may quote tracker links
-// next to ordinary release metadata.
-func RedactText(text string, secrets []string) string {
-	for _, secret := range secrets {
-		if len(secret) >= 3 {
-			text = strings.ReplaceAll(text, secret, "[redacted]")
-		}
-	}
-	return redactSecrets(text)
-}
+// IsSensitiveURL reports whether a URL carries credentials or opaque tokens.
+func IsSensitiveURL(raw string) bool { return logsafe.IsSensitiveURL(raw) }
 
-func redactURLPath(raw string) string {
-	trimmed := strings.TrimRight(raw, ".,;:!?)]}")
-	suffix := raw[len(trimmed):]
-	parsed, err := url.Parse(trimmed)
-	if err != nil {
-		return raw
-	}
-	path, changed := redactPath(parsed.Path)
-	if !changed {
-		return raw
-	}
-	parsed.Path = path
-	redacted := parsed.String() + suffix
-	// url.String escapes the asterisks we use as the mask; the marker is for
-	// humans reading a log, so keep it readable instead of percent-encoded.
-	redacted = strings.ReplaceAll(redacted, "%2A%2A%2A", "***")
-	return strings.ReplaceAll(redacted, "%2a%2a%2a", "***")
-}
+// RedactURLForDisplay removes credentials and masks path tokens for the UI.
+func RedactURLForDisplay(raw string) string { return logsafe.RedactURLForDisplay(raw) }
 
-func redactPath(path string) (string, bool) {
-	segments := strings.Split(path, "/")
-	changed := false
-	for i, segment := range segments {
-		if looksLikeSecretPathSegment(segment) {
-			segments[i] = "***"
-			changed = true
-		}
-	}
-	if !changed {
-		return path, false
-	}
-	return strings.Join(segments, "/"), true
-}
-
-// looksLikeSecretPathSegment recognises opaque identifiers (hex keys, rsskeys,
-// passkeys) while leaving normal path words and short ids alone.
-func looksLikeSecretPathSegment(segment string) bool {
-	if len(segment) < 16 {
-		// All-uppercase opaque tokens are unusual in ordinary paths and are a
-		// common shape for an rsskey embedded by a feed (for example
-		// /SYNTHETICRSSKEY/feed.xml). Lower the length threshold only for
-		// that shape, so normal words and short ids stay readable.
-		if len(segment) < 12 || !allUpperAlphaNumeric(segment) {
-			return false
-		}
-		return true
-	}
-	digits, letters := false, false
-	hexOnly := true
-	for _, r := range segment {
-		switch {
-		case r >= '0' && r <= '9':
-			digits = true
-		case (r >= 'a' && r <= 'f') || (r >= 'A' && r <= 'F'):
-			letters = true
-		case (r >= 'g' && r <= 'z') || (r >= 'G' && r <= 'Z'):
-			letters = true
-			hexOnly = false
-		case r == '-' || r == '_' || r == '~' || r == '+' || r == '=':
-			hexOnly = false
-		default:
-			return false
-		}
-	}
-	if letters && hexOnly {
-		return true
-	}
-	return digits && letters
-}
-
-func allUpperAlphaNumeric(segment string) bool {
-	letters := false
-	for _, r := range segment {
-		switch {
-		case r >= '0' && r <= '9':
-		case r >= 'A' && r <= 'Z':
-			letters = true
-		default:
-			return false
-		}
-	}
-	return letters
-}
-
-// IsSensitiveURL reports whether a URL carries credentials in userinfo, a
-// secret-like query parameter or an opaque path segment. It is used to decide
-// that a URL setting belongs in the vault instead of config_json.
-func IsSensitiveURL(raw string) bool {
-	parsed, err := url.Parse(strings.TrimSpace(raw))
-	if err != nil {
-		return false
-	}
-	if parsed.User != nil {
-		return true
-	}
-	// A MirCrew Smartfeed carries the forum user in `u` and the personal token
-	// in `e`. `e` is too short and common to redact for every URL, so the
-	// Smartfeed shape decides it.
-	if smartfeed.IsSmartfeedURL(raw) {
-		return true
-	}
-	for name := range parsed.Query() {
-		if isSensitiveParamName(name) {
-			return true
-		}
-	}
-	if _, changed := redactPath(parsed.Path); changed {
-		return true
-	}
-	return false
-}
-
-func isSensitiveParamName(name string) bool {
-	switch strings.ToLower(strings.TrimSpace(name)) {
-	case "rsskey", "passkey", "apikey", "api_key", "authkey", "key", "token", "secret", "e":
-		return true
-	}
-	return false
-}
-
-// RedactURLForDisplay is RedactURL for the UI: sensitive query values and
-// opaque path segments become bullets, so the operator can recognise the URL
-// without reading its key.
-func RedactURLForDisplay(raw string) string {
-	parsed, err := url.Parse(strings.TrimSpace(raw))
-	if err != nil {
-		return "[invalid URL]"
-	}
-	parsed.User = nil
-	parsed.Fragment = ""
-	if parsed.RawQuery != "" {
-		query := parsed.Query()
-		smartfeedURL := smartfeed.IsSmartfeedURL(raw)
-		for name := range query {
-			if isSensitiveParamName(name) || (smartfeedURL && (name == "u" || name == "e")) {
-				query.Set(name, "***")
-			}
-		}
-		parsed.RawQuery = query.Encode()
-	}
-	parsed.Path, _ = redactPath(parsed.Path)
-	redacted := parsed.String()
-	redacted = strings.ReplaceAll(redacted, "%2A%2A%2A", "••••")
-	redacted = strings.ReplaceAll(redacted, "%2a%2a%2a", "••••")
-	redacted = strings.ReplaceAll(redacted, "***", "••••")
-	return redacted
-}
-
-// RedactURL returns a URL that is safe to show in logs or the UI: embedded
-// userinfo, the query and long secret-like path segments are removed. The
-// source list uses it without exposing rsskeys.
-func RedactURL(raw string) string {
-	parsed, err := url.Parse(strings.TrimSpace(raw))
-	if err != nil {
-		return "[invalid URL]"
-	}
-	parsed.User = nil
-	parsed.RawQuery = ""
-	parsed.Fragment = ""
-	parsed.Path, _ = redactPath(parsed.Path)
-	redacted := parsed.String()
-	redacted = strings.ReplaceAll(redacted, "%2A%2A%2A", "***")
-	return strings.ReplaceAll(redacted, "%2a%2a%2a", "***")
-}
+// RedactURL returns a URL safe to show in logs or the UI.
+func RedactURL(raw string) string { return logsafe.RedactURL(raw) }

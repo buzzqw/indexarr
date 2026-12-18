@@ -384,8 +384,15 @@ func main() {
 			},
 		}).Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
-		IdleTimeout:       2 * time.Minute,
-		ErrorLog:          slog.NewLogLogger(logger.Handler(), slog.LevelError),
+		// Bound a slow or stalled client on both directions. The body limit
+		// still comes from the handlers (backups, restore uploads, imports);
+		// these deadlines stop a connection that never finishes from holding
+		// an handler goroutine forever. They are generous enough for the
+		// longest documented maintenance action (10 minutes for a backup).
+		ReadTimeout:  10 * time.Minute,
+		WriteTimeout: 15 * time.Minute,
+		IdleTimeout:  2 * time.Minute,
+		ErrorLog:     slog.NewLogLogger(logger.Handler(), slog.LevelError),
 	}
 	go func() {
 		base := displayURL(cfg.Listen)

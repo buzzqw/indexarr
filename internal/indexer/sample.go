@@ -99,24 +99,11 @@ func (m *Manager) recordSample(ctx context.Context, indexerID int64, capture *ru
 	}
 }
 
-// sampleSecrets returns the plaintext values that must never reach a sample.
-// It covers the vault-sealed indexer secrets plus any sensitive setting kept
-// in config_json, so an installation that stores an API key or a feed URL
-// there is protected too.
-func (m *Manager) sampleSecrets(ctx context.Context, indexerID int64) []string {
-	if indexerID <= 0 {
-		return nil
-	}
-	indexer, err := m.store.GetIndexer(ctx, indexerID)
-	if err != nil {
-		return nil
-	}
-	return m.sampleSecretsForRow(indexer)
-}
-
-// sampleSecretsForRow is sampleSecrets for callers that already hold the
-// indexer row (the live fan-out, Search, Latest, runs): it saves one
-// GetIndexer read per request.
+// sampleSecretsForRow returns the plaintext values that must never reach a
+// sample. A caller always holds the indexer row it is about (the live
+// fan-out, Search, Latest, runs): it covers the vault-sealed indexer secrets
+// plus any sensitive setting kept in config_json, so an installation that
+// stores an API key or a feed URL there is protected too.
 func (m *Manager) sampleSecretsForRow(indexer store.Indexer) []string {
 	var out []string
 	if config, err := decodeConfig(indexer.ConfigJSON); err == nil {

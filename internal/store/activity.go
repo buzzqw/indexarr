@@ -757,7 +757,7 @@ func (s *Store) CountAppSearchesFiltered(ctx context.Context, onlyErrors bool) (
 	return count, nil
 }
 
-// PrunnedActivity reports how many rows a retention pass removed.
+// PrunedActivity reports how many rows a retention pass removed.
 type PrunedActivity struct {
 	History  int64
 	Samples  int64

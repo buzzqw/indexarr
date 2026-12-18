@@ -259,6 +259,23 @@ func (s *Store) GetDefinition(ctx context.Context, id string) (Definition, error
 	return out, nil
 }
 
+// DefinitionMeta returns the stored fingerprint and update time of a
+// definition without pulling its body: the connector cache only needs those
+// two values on a hit, and the body can be several kilobytes.
+func (s *Store) DefinitionMeta(ctx context.Context, id string) (string, time.Time, error) {
+	var hash string
+	var updated int64
+	err := s.db.QueryRowContext(ctx,
+		`SELECT hash, updated_at FROM definitions WHERE id = ?`, id).Scan(&hash, &updated)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return "", time.Time{}, fmt.Errorf("definition %s: %w", id, sql.ErrNoRows)
+		}
+		return "", time.Time{}, err
+	}
+	return hash, unixTime(updated), nil
+}
+
 // ListDefinitions returns every definition ordered by id.
 func (s *Store) ListDefinitions(ctx context.Context) ([]Definition, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT `+definitionColumns+` FROM definitions ORDER BY id`)

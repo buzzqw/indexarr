@@ -8,19 +8,14 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
 
 	"github.com/buzzqw/indexarr/internal/engine"
+	"github.com/buzzqw/indexarr/internal/logsafe"
 )
-
-// secretQueryPattern matches credential-bearing query parameters. Connector
-// errors never carry raw URLs, but this is a second line of defence for
-// transport errors and API messages that quote a request.
-var secretQueryPattern = regexp.MustCompile(`(?i)(api[_-]?key|api[_-]?token|apikey|api_token|passkey|rsskey|authkey|token|secret)=([^&\s"'<>]+)`)
 
 // downloadRedirect classifies a download response shared by every family
 // connector: a redirect to a magnet is a complete payload (done), any
@@ -197,14 +192,8 @@ func infoHashFromMagnet(magnet string) string {
 // redact removes credential query values and any explicitly supplied secret
 // from text. Connector errors must pass through this before being returned.
 func redact(text string, secrets ...string) string {
-	text = secretQueryPattern.ReplaceAllString(text, "$1=[redacted]")
-	for _, secret := range secrets {
-		if secret != "" {
-			text = strings.ReplaceAll(text, secret, "[redacted]")
-			text = strings.ReplaceAll(text, url.QueryEscape(secret), "[redacted]")
-		}
-	}
-	return text
+	text = logsafe.ReplaceSecrets(text, "[redacted]", secrets...)
+	return logsafe.MaskQueryParameters(text, "[redacted]")
 }
 
 // redactedError keeps the transport error chain reachable through errors.Is

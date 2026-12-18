@@ -7,10 +7,11 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/buzzqw/indexarr/internal/logsafe"
 )
 
 const (
@@ -30,6 +31,13 @@ func newHTTPClient(src *http.Client, timeout time.Duration) *http.Client {
 		client.Transport = src.Transport
 		client.Jar = src.Jar
 		originalCheck = src.CheckRedirect
+	}
+	if client.Transport == nil {
+		// The default transport keeps only two idle connections per host,
+		// which serialises the parallel indexer actions on one application.
+		transport := http.DefaultTransport.(*http.Transport).Clone()
+		transport.MaxIdleConnsPerHost = 8
+		client.Transport = transport
 	}
 
 	client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
@@ -101,28 +109,12 @@ func apiError(op string, status int, body []byte, secret string) error {
 	return fmt.Errorf("%s: HTTP %d: %s", op, status, detail)
 }
 
-// credentialQuery catches a key echoed inside a URL even when the app trimmed
-// it to a prefix: matching the whole secret would miss that form. Generic
-// names are used because the echoed key may belong to indexarr, not to the
-// application whose API returned the error.
-var credentialQuery = regexp.MustCompile(`(?i)\b(api_?key|apikey|key|token|password|pass)=([^\s&"'<>\\]+)`)
-
+// redact removes the known secret and any credential-like query value: a key
+// echoed inside a URL even when the app trimmed it to a prefix must not
+// survive. The shared logsafe matcher covers the common parameter names.
 func redact(text, secret string) string {
-	secret = strings.TrimSpace(secret)
-	if secret != "" {
-		replacements := []string{
-			secret,
-			url.QueryEscape(secret),
-			url.PathEscape(secret),
-			url.QueryEscape(url.QueryEscape(secret)),
-		}
-		for _, replacement := range replacements {
-			if replacement != "" {
-				text = strings.ReplaceAll(text, replacement, "[REDACTED]")
-			}
-		}
-	}
-	return credentialQuery.ReplaceAllString(text, "$1=[REDACTED]")
+	text = logsafe.ReplaceSecrets(text, "[REDACTED]", secret)
+	return logsafe.MaskQueryParameters(text, "[REDACTED]")
 }
 
 func truncateRunes(text string, limit int) string {

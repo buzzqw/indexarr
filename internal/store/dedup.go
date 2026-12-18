@@ -310,15 +310,34 @@ func earliestGUID(a string, aFirst int64, b string, bFirst int64) string {
 // normalized title and applies the conservative rules. Different torrents
 // (two different non-empty hashes) are never merged.
 //
-// The pass is restarted when a concurrent writer invalidates its read snapshot
-// (SQLITE_BUSY_SNAPSHOT, 517). A plain busy_timeout cannot help there: the pass
-// reads before it writes, and a commit in between makes the snapshot stale, so
-// SQLite returns 517 immediately. Restarting is safe because every merge is
-// idempotent.
+// The pass plans its merges with plain reads (no transaction open while the
+// table is scanned) and applies them in small transactions, so a long cleanup
+// no longer holds the SQLite writer lock from the first read to the last
+// merge. A batch conflict still restarts the whole pass; every merge is
+// idempotent, so a restart after a partial apply is safe.
 func (s *Store) MergeDuplicates(ctx context.Context) (DedupeStats, error) {
 	return retryBusySnapshot(ctx, func() (DedupeStats, error) {
-		return s.mergeDuplicatesOnce(ctx)
+		pairs, stats, err := s.planDuplicateMerges(ctx)
+		if err != nil {
+			return stats, err
+		}
+		merged, err := s.applyMergePairs(ctx, pairs)
+		if err != nil {
+			return stats, err
+		}
+		stats.Removed = merged
+		stats.After = stats.Before - stats.Removed
+		return stats, nil
 	})
+}
+
+// dedupeBatchSize bounds the number of merges per transaction: small enough
+// that the writer lock is released often, large enough to amortise commits.
+const dedupeBatchSize = 250
+
+type mergePair struct {
+	keeper int64
+	dup    int64
 }
 
 // busySnapshotAttempts is how many times a whole cleanup pass may restart
@@ -369,58 +388,48 @@ func retryBusySnapshot(ctx context.Context, pass func() (DedupeStats, error)) (D
 	return stats, err
 }
 
-// mergeDuplicatesOnce is one cleanup pass, in a single transaction.
-func (s *Store) mergeDuplicatesOnce(ctx context.Context) (DedupeStats, error) {
+// planDuplicateMerges finds the pairs to merge without writing anything.
+func (s *Store) planDuplicateMerges(ctx context.Context) ([]mergePair, DedupeStats, error) {
 	var stats DedupeStats
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return stats, err
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM releases`).Scan(&stats.Before); err != nil {
+		return nil, stats, fmt.Errorf("count releases for dedupe: %w", err)
 	}
-	defer tx.Rollback()
-
+	var pairs []mergePair
 	removed := make(map[int64]struct{})
-	merge := func(keeper, dup int64) error {
+	merge := func(keeper, dup int64) {
 		if keeper == dup {
-			return nil
+			return
 		}
 		if _, gone := removed[dup]; gone {
-			return nil
+			return
 		}
-		if err := mergeReleasePair(ctx, tx, keeper, dup); err != nil {
-			return err
-		}
+		pairs = append(pairs, mergePair{keeper: keeper, dup: dup})
 		removed[dup] = struct{}{}
-		return nil
 	}
 
 	// Pass 1: infohash. The hash is the torrent identity; identical hashes are
-	// always the same torrent, private tracker or not. Only the id and the
-	// hash are held: the cache has tens of thousands of rows and keeping the
-	// whole record of every one of them made this pass the largest allocation
-	// of the whole process.
-	rows, err := tx.QueryContext(ctx, `SELECT id, infohash FROM releases ORDER BY id`)
+	// always the same torrent, private tracker or not. The query reads only
+	// id and infohash; with the infohash index it is a covering scan instead
+	// of walking every row of the releases table.
+	rows, err := s.db.QueryContext(ctx, `SELECT id, infohash FROM releases
+		WHERE infohash <> '' ORDER BY infohash, id`)
 	if err != nil {
-		return stats, fmt.Errorf("list releases for dedupe: %w", err)
+		return nil, stats, fmt.Errorf("list releases for dedupe: %w", err)
 	}
 	byHash := make(map[string]int64)
-	var before int64
 	for rows.Next() {
 		var id int64
 		var hash string
 		if err := rows.Scan(&id, &hash); err != nil {
 			rows.Close()
-			return stats, err
+			return nil, stats, err
 		}
-		before++
 		hash = strings.ToLower(strings.TrimSpace(hash))
 		if hash == "" {
 			continue
 		}
 		if keeper, ok := byHash[hash]; ok {
-			if err := merge(keeper, id); err != nil {
-				rows.Close()
-				return stats, err
-			}
+			merge(keeper, id)
 			stats.HashMerged++
 			continue
 		}
@@ -428,9 +437,8 @@ func (s *Store) mergeDuplicatesOnce(ctx context.Context) (DedupeStats, error) {
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
-		return stats, err
+		return nil, stats, err
 	}
-	stats.Before = before
 
 	// Pass 2: title + normalized size. A hash-bearing row is the preferred
 	// keeper so recovered hashes keep their identity.
@@ -443,38 +451,41 @@ func (s *Store) mergeDuplicatesOnce(ctx context.Context) (DedupeStats, error) {
 	// The normalized key is stored by migration 33, so SQL can group only the
 	// rows that can match instead of reading and normalizing every title in Go.
 	counts := make(map[string]int)
-	rows, err = tx.QueryContext(ctx, `SELECT norm_title, COUNT(*) FROM releases
+	rows, err = s.db.QueryContext(ctx, `SELECT norm_title, COUNT(*) FROM releases
 		WHERE norm_title <> '' GROUP BY norm_title HAVING COUNT(*) > 1`)
 	if err != nil {
-		return stats, fmt.Errorf("count duplicate titles for dedupe: %w", err)
+		return nil, stats, fmt.Errorf("count duplicate titles for dedupe: %w", err)
 	}
 	for rows.Next() {
 		var key string
 		var count int
 		if err := rows.Scan(&key, &count); err != nil {
 			rows.Close()
-			return stats, err
+			return nil, stats, err
 		}
 		counts[key] = count
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
-		return stats, err
+		return nil, stats, err
 	}
 
 	byTitle := make(map[string][]dedup.Meta, len(counts))
-	rows, err = tx.QueryContext(ctx, `
+	rows, err = s.db.QueryContext(ctx, `
 		SELECT id, title, norm_title, size, infohash, published_at, first_seen_at, last_seen_at
 		FROM releases ORDER BY id`)
 	if err != nil {
-		return stats, fmt.Errorf("list duplicate candidates for dedupe: %w", err)
+		return nil, stats, fmt.Errorf("list duplicate candidates for dedupe: %w", err)
 	}
 	for rows.Next() {
 		var id, size, published, firstSeen, lastSeen int64
 		var title, normalized, hash string
 		if err := rows.Scan(&id, &title, &normalized, &size, &hash, &published, &firstSeen, &lastSeen); err != nil {
 			rows.Close()
-			return stats, err
+			return nil, stats, err
+		}
+		if _, gone := removed[id]; gone {
+			continue
 		}
 		if _, candidate := counts[normalized]; !candidate {
 			continue
@@ -487,7 +498,7 @@ func (s *Store) mergeDuplicatesOnce(ctx context.Context) (DedupeStats, error) {
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
-		return stats, err
+		return nil, stats, err
 	}
 	keys := make([]string, 0, len(byTitle))
 	for key := range byTitle {
@@ -511,9 +522,7 @@ func (s *Store) mergeDuplicatesOnce(ctx context.Context) (DedupeStats, error) {
 			attached := false
 			for i := range keepers {
 				if dedup.Match(keepers[i], item, dedup.Options{}) {
-					if err := merge(keepers[i].ID, item.ID); err != nil {
-						return stats, err
-					}
+					merge(keepers[i].ID, item.ID)
 					stats.TitleMerged++
 					attached = true
 					break
@@ -527,13 +536,43 @@ func (s *Store) mergeDuplicatesOnce(ctx context.Context) (DedupeStats, error) {
 			stats.MergedGroups++
 		}
 	}
+	return pairs, stats, nil
+}
 
-	if err := tx.Commit(); err != nil {
-		return stats, err
+// applyMergePairs commits the planned merges in bounded transactions.
+func (s *Store) applyMergePairs(ctx context.Context, pairs []mergePair) (int64, error) {
+	var merged int64
+	for start := 0; start < len(pairs); start += dedupeBatchSize {
+		if err := ctx.Err(); err != nil {
+			return merged, err
+		}
+		end := start + dedupeBatchSize
+		if end > len(pairs) {
+			end = len(pairs)
+		}
+		tx, err := s.db.BeginTx(ctx, nil)
+		if err != nil {
+			return merged, err
+		}
+		batchMerged := int64(0)
+		for _, pair := range pairs[start:end] {
+			if err := mergeReleasePair(ctx, tx, pair.keeper, pair.dup); err != nil {
+				if errors.Is(err, sql.ErrNoRows) {
+					// The row disappeared between planning and applying
+					// (another cleanup or a retention pass got there first).
+					continue
+				}
+				_ = tx.Rollback()
+				return merged, err
+			}
+			batchMerged++
+		}
+		if err := tx.Commit(); err != nil {
+			return merged, err
+		}
+		merged += batchMerged
 	}
-	stats.Removed = int64(len(removed))
-	stats.After = stats.Before - stats.Removed
-	return stats, nil
+	return merged, nil
 }
 
 // FuseReleases collapses an aggregated result page in memory. Persistent
