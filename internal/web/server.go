@@ -124,6 +124,7 @@ var pageNames = []string{
 	"definition", "definition_form", "definition_debug", "indexers", "indexer", "indexer_form", "cookie_import",
 	"applications", "application_form", "activity", "logs_section", "setup", "proxies",
 	"download_client_form", "site_preview", "smartfeed_form", "store_warning",
+	"watchlist",
 }
 
 // metadataSearchTitle is the human title typed into the TMDB and TVDB search
@@ -402,6 +403,9 @@ type base struct {
 	// attention, never as a plain counter.
 	NavIndexerProblems int
 	NavAppProblems     int
+	// NavWatchlistCount is the number of saved searches shown on the
+	// Watchlist link in the sidebar.
+	NavWatchlistCount int
 }
 
 func requestLanguage(r *http.Request) i18n.Language {
@@ -760,6 +764,7 @@ func (s *Server) Handler() http.Handler {
 		outer.Handle("/api/v2/", admin)
 		outer.Handle("/api/v1/", admin)
 	}
+	outer.Handle("GET /watchlist/{id}/rss", s.activity.Wrap(http.HandlerFunc(s.watchlistRSS)))
 	outer.Handle("POST /pair", s.activity.Wrap(http.HandlerFunc(s.browserCookieImport)))
 	outer.HandleFunc("GET /healthz", s.healthz)
 	outer.HandleFunc("GET /metrics", s.metrics)
@@ -780,6 +785,7 @@ func (s *Server) uiRoutes() *http.ServeMux {
 	ui.HandleFunc("POST /setup/skip", s.setupSkip)
 	ui.HandleFunc("POST /setup/finish", s.setupFinish)
 	ui.HandleFunc("GET /language/{code}", s.setLanguage)
+	ui.HandleFunc("GET /watchlist", s.watchlistPage)
 	ui.HandleFunc("GET /releases", s.releasesPage)
 	ui.HandleFunc("GET /releases/live", s.releasesLivePage)
 	ui.HandleFunc("GET /releases/results", s.releasesResults)
@@ -1157,6 +1163,11 @@ func (s *Server) newBase(r *http.Request, title, section string) base {
 		out.NavIndexerProblems = status.ProblemIndexers
 		out.NavAppProblems = status.ProblemApps
 	}
+	if s.store != nil {
+		if saved, err := s.store.ListSavedSearches(r.Context()); err == nil {
+			out.NavWatchlistCount = len(saved)
+		}
+	}
 	return out
 }
 
@@ -1174,6 +1185,8 @@ func pageHelpKey(r *http.Request) string {
 	switch {
 	case path == "" || path == "/":
 		return "home"
+	case path == "/watchlist":
+		return "watchlist"
 	case path == "/releases":
 		return "search"
 	case path == "/releases/live":

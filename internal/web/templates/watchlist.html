@@ -1,0 +1,74 @@
+{{define "content"}}
+<section class="page-head">
+  <div>
+    <h1>{{T "watchlist.title"}}</h1>
+    <p class="muted">{{T "watchlist.subtitle"}}</p>
+  </div>
+  <div class="actions">
+    <a class="btn primary" href="/releases">{{T "watchlist.newSearch"}}</a>
+  </div>
+</section>
+
+<p class="help">{{T "watchlist.intro"}}</p>
+
+{{if .Entries}}
+<div class="watchlist-grid">
+  {{range .Entries}}
+  <article class="panel watch-card">
+    <div class="panel-head">
+      <h2><a href="/releases?{{.Query}}">{{.Name}}</a></h2>
+      <span class="muted" title="{{T "watchlist.resultsTip"}}">{{T "watchlist.results" .Total}}</span>
+    </div>
+    {{if .Chips}}
+    <div class="watch-chips">
+      {{range .Chips}}<span class="chip">{{.Name}}{{if .Value}}: {{.Value}}{{end}}</span>{{end}}
+    </div>
+    {{else}}
+    <p class="muted">{{T "watchlist.allReleases"}}</p>
+    {{end}}
+    <ul class="watch-releases">
+      {{range .Releases}}
+      <li>
+        <a href="/releases/{{.ID}}" title="{{.Title}}">{{.Title}}</a>
+        <span class="muted">{{if .PublishedAt.IsZero}}—{{else}}{{ago .PublishedAt}}{{end}} · {{sizeOrDash .Size}}</span>
+      </li>
+      {{else}}
+      <li class="muted">{{T "watchlist.emptyReleases"}}</li>
+      {{end}}
+    </ul>
+    <div class="watch-actions">
+      <a class="btn small primary" href="/releases?{{.Query}}" title="{{T "watchlist.openTip"}}">{{T "watchlist.open"}}</a>
+      {{if .RSSURL}}
+      <div class="copy-field watch-rss">
+        <label class="sr-only" for="watch-rss-{{.ID}}">{{T "watchlist.rssUrl"}}</label>
+        <input id="watch-rss-{{.ID}}" type="text" readonly value="{{.RSSURL}}" spellcheck="false">
+        <button class="btn small" type="button" data-copy="{{.RSSURL}}" title="{{T "watchlist.copyRssTip"}}">{{T "watchlist.copyRss"}}</button>
+      </div>
+      {{else}}
+      <span class="muted">{{T "watchlist.rssUnavailable"}}</span>
+      {{end}}
+      <form method="post" action="/releases/saved/{{.ID}}/delete">
+        <input type="hidden" name="csrf" value="{{$.CSRF}}">
+        <input type="hidden" name="return" value="watchlist">
+        <button class="btn small danger" type="submit" title="{{T "watchlist.removeTip"}}" data-confirm="{{T "watchlist.removeConfirm" .Name}}">{{T "watchlist.remove"}}</button>
+      </form>
+    </div>
+    <p class="help">{{T "watchlist.rssHelp"}}</p>
+  </article>
+  {{end}}
+</div>
+{{else}}
+<section class="panel watch-empty">
+  <h2>{{T "watchlist.emptyTitle"}}</h2>
+  <p>{{T "watchlist.empty"}}</p>
+  <ol class="watch-steps">
+    <li>{{T "watchlist.step1"}}</li>
+    <li>{{T "watchlist.step2"}}</li>
+    <li>{{T "watchlist.step3"}}</li>
+  </ol>
+  <a class="btn primary" href="/releases">{{T "watchlist.goSearch"}}</a>
+</section>
+{{end}}
+
+<p class="help">{{T "watchlist.footer"}}</p>
+{{end}}

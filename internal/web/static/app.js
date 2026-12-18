@@ -1379,6 +1379,51 @@ if ("serviceWorker" in navigator) {
     }
   });
 
+  // Quick filter chips: one click sets the matching form control (a second
+  // click clears a value chip; checkbox chips toggle). They reuse the same
+  // change event as the normal form, so the live search runs as usual.
+  const quickButtons = Array.from(form.querySelectorAll("[data-quick-field]"));
+  const syncQuickButtons = () => {
+    quickButtons.forEach((button) => {
+      const field = form.elements.namedItem(button.dataset.quickField);
+      if (!field || field instanceof RadioNodeList) {
+        return;
+      }
+      let active = false;
+      if (field.type === "checkbox") {
+        active = field.checked;
+      } else if (field.tagName === "SELECT") {
+        active = field.value === (button.dataset.quickValue || "");
+      } else {
+        active = field.value.trim().toLowerCase() === (button.dataset.quickValue || "").toLowerCase();
+      }
+      button.classList.toggle("active", active);
+      button.setAttribute("aria-pressed", active ? "true" : "false");
+    });
+  };
+  quickButtons.forEach((button) => {
+    button.addEventListener("click", () => {
+      const field = form.elements.namedItem(button.dataset.quickField);
+      if (!field || field instanceof RadioNodeList) {
+        return;
+      }
+      if (field.type === "checkbox") {
+        field.checked = !field.checked;
+      } else {
+        const value = button.dataset.quickValue || "";
+        const current = field.value.trim();
+        field.value = current.toLowerCase() === value.toLowerCase() ? "" : value;
+        if (field.id === "language") {
+          remember(field.value.trim());
+        }
+      }
+      syncQuickButtons();
+      renderChips();
+      search();
+    });
+  });
+  syncQuickButtons();
+
   // Language: the two shortcuts fill the field, and the last language used
   // is offered again on the next visit (shown as an active filter).
   const language = form.querySelector("#language");

@@ -46,6 +46,7 @@
       <nav class="sidebar-nav" aria-label="{{T "shell.primaryNav"}}">
         <a href="/"{{if eq .Section "dashboard"}} class="active" aria-current="page"{{end}}>{{T "shell.home"}}</a>
         <a href="/releases"{{if eq .Section "releases"}} class="active" aria-current="page"{{end}}>{{T "shell.search"}}</a>
+        <a href="/watchlist"{{if eq .Section "watchlist"}} class="active" aria-current="page"{{end}}>{{T "shell.watchlist"}}{{if .NavWatchlistCount}}<span class="nav-badge" title="{{T "shell.watchlistCountTip"}}">{{.NavWatchlistCount}}</span>{{end}}</a>
         <a href="/indexers"{{if or (eq .Section "indexers") (eq .Section "sources")}} class="active" aria-current="page"{{end}}>{{T "shell.indexers"}}{{if .NavIndexerProblems}}<span class="nav-badge" title="{{T "shell.needsAttention"}}">{{.NavIndexerProblems}}</span>{{end}}</a>
         <a href="/applications"{{if eq .Section "applications"}} class="active" aria-current="page"{{end}}>{{T "shell.applications"}}{{if .NavAppProblems}}<span class="nav-badge" title="{{T "shell.needsAttention"}}">{{.NavAppProblems}}</span>{{end}}</a>
         <a href="/activity"{{if or (eq .Section "activity") (eq .Section "runs")}} class="active" aria-current="page"{{end}}>{{T "shell.activity"}}</a>

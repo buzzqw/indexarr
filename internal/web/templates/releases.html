@@ -35,6 +35,17 @@
       </div>
     </div>
     <p class="help">{{T "releases.queryHelp"}}</p>
+    <div class="quick-filter-chips catalog-only" role="group" aria-label="{{T "releases.quickFilters"}}">
+      <span class="muted">{{T "releases.quickFilters"}}:</span>
+      <button class="btn small{{if eq .Category "5000"}} active{{end}}" type="button" data-quick-field="cat" data-quick-value="5000" aria-pressed="{{if eq .Category "5000"}}true{{else}}false{{end}}" title="{{T "releases.quickSeriesTip"}}">{{T "releases.quickSeries"}}</button>
+      <button class="btn small{{if eq .Category "2000"}} active{{end}}" type="button" data-quick-field="cat" data-quick-value="2000" aria-pressed="{{if eq .Category "2000"}}true{{else}}false{{end}}" title="{{T "releases.quickMoviesTip"}}">{{T "releases.quickMovies"}}</button>
+      <button class="btn small{{if eq .Quality "1080p"}} active{{end}}" type="button" data-quick-field="quality" data-quick-value="1080p" aria-pressed="{{if eq .Quality "1080p"}}true{{else}}false{{end}}" title="{{T "releases.quickHdTip"}}">{{T "releases.quality1080"}}</button>
+      <button class="btn small{{if eq .Quality "2160p"}} active{{end}}" type="button" data-quick-field="quality" data-quick-value="2160p" aria-pressed="{{if eq .Quality "2160p"}}true{{else}}false{{end}}" title="{{T "releases.quickUhdTip"}}">{{T "releases.quality2160"}}</button>
+      <button class="btn small{{if eq .SourceQuality "webdl"}} active{{end}}" type="button" data-quick-field="source_quality" data-quick-value="webdl" aria-pressed="{{if eq .SourceQuality "webdl"}}true{{else}}false{{end}}" title="{{T "releases.quickWebdlTip"}}">{{T "releases.webdl"}}</button>
+      <button class="btn small{{if eq .Language "ita"}} active{{end}}" type="button" data-quick-field="language" data-quick-value="ita" aria-pressed="{{if eq .Language "ita"}}true{{else}}false{{end}}" title="{{T "releases.languagePickTip" (T "releases.langItalian")}}">{{T "releases.langItalian"}}</button>
+      <button class="btn small{{if ge .MinSeeders 10}} active{{end}}" type="button" data-quick-field="min_seeders" data-quick-value="10" aria-pressed="{{if ge .MinSeeders 10}}true{{else}}false{{end}}" title="{{T "releases.quickSeedersTip"}}">{{T "releases.quickSeeders"}}</button>
+      <button class="btn small{{if .ExcludeAdult}} active{{end}}" type="button" data-quick-field="no_adult" data-quick-toggle="1" aria-pressed="{{if .ExcludeAdult}}true{{else}}false{{end}}" title="{{T "releases.quickNoAdultTip"}}">{{T "releases.quickNoAdult"}}</button>
+    </div>
     <div class="catalog-only">
       <div class="query-options">
       <label class="inline-check" for="regex">

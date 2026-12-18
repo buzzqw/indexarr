@@ -85,5 +85,9 @@ func (s *Server) savedSearchDelete(w http.ResponseWriter, r *http.Request) {
 		redirect(w, r, "/releases", "", err.Error())
 		return
 	}
-	redirect(w, r, "/releases", s.translate(r, "saved.deleted"), "")
+	target := "/releases"
+	if r.FormValue("return") == "watchlist" {
+		target = "/watchlist"
+	}
+	redirect(w, r, target, s.translate(r, "saved.deleted"), "")
 }

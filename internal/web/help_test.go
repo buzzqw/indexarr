@@ -16,7 +16,7 @@ func TestEveryPageHelpKeyExistsInEveryLanguage(t *testing.T) {
 		"home", "search", "release", "indexers", "indexer_add", "indexer_detail",
 		"indexer_form", "app", "app_form", "client_form", "activity", "settings",
 		"setup", "proxies", "definitions", "definition", "definition_form", "definition_debug",
-		"maintenance", "rules", "run", "discover",
+		"maintenance", "rules", "run", "discover", "watchlist",
 	}
 	for _, lang := range i18n.Supported() {
 		if got := i18n.T(lang, "pageHelp.title"); got == "" || got == "pageHelp.title" {

@@ -36,6 +36,20 @@ func (s *Store) ListSavedSearches(ctx context.Context) ([]SavedSearch, error) {
 	return out, rows.Err()
 }
 
+// GetSavedSearch returns one saved search by id.
+func (s *Store) GetSavedSearch(ctx context.Context, id int64) (SavedSearch, error) {
+	var search SavedSearch
+	var created int64
+	err := s.db.QueryRowContext(ctx,
+		`SELECT id, name, query, created_at FROM saved_searches WHERE id = ?`, id).
+		Scan(&search.ID, &search.Name, &search.Query, &created)
+	if err != nil {
+		return SavedSearch{}, err
+	}
+	search.CreatedAt = unixTime(created)
+	return search, nil
+}
+
 // AddSavedSearch stores a named query, updating it when the name exists.
 func (s *Store) AddSavedSearch(ctx context.Context, name, query string) (int64, error) {
 	name = strings.TrimSpace(name)
